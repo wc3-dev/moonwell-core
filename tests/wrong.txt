@@ -170,3 +170,19 @@ local n = 0 for _, v in near(u, 9, function(o) return o + 1 end) do n += 1 end p
   Operator '+' could not be applied to operands of types unit and number
 if GetUnitTypeId(u) == "hfoo" then print(1) end
   Cannot compare unrelated types 'number' and '"hfoo"' with '=='
+give(u, "armor", 5)
+  write armor without quotes
+local function strong(who) give(who, "damage", 5) end strong(u)
+  write damage without quotes
+local function read(who) return get(who, "speed") end read(u)
+  write speed without quotes
+local ring = itemType { id = "I000", from = "ratc" } teach(u, ring)
+  Expected this to be 'Spell', but got 'ItemType'
+local ring = itemType { id = "I000", from = "ratc" } spawn(ring, Player(0), at(0, 0))
+  Expected this to be 'UnitType | string', but got 'ItemType'
+teach(u, "bolt")
+  Expected this to be 'Spell', but got 'string'
+print(itemType { id = "I000", name = "Ring" })
+  this Item needs a field from
+PauseUnit(u, true)
+  PauseUnit is not for maps: use give(unit, paused, true)

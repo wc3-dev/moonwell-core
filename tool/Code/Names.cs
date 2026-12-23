@@ -50,8 +50,8 @@ public sealed class Names
         Fields = Lines("fields.txt").Select(l => l.Split(' '))
             .Select(f => new Field(f[0], f[1], f[2], f[3] == "1", int.Parse(f[4]), f[5]))
             .GroupBy(f => f.Kind).ToDictionary(g => g.Key, g => g.ToDictionary(f => f.Name));
-        _types = string.Join('\n', Fields.Select(k => Type(k.Key, k.Value.Values)))
-            + "\nexport type AbilityFields = { " + FieldsOf(Fields["ability"].Values) + " }\n";
+        _types = string.Concat(Fields.Select(k => Type(k.Key, k.Value.Values))) + Given("Spell")
+            + $"export type AbilityFields = {{ {FieldsOf(Fields["ability"].Values)} }}\n";
     }
 
     /// <summary>The game's functions by what they do: changes, own, private and blizzard.</summary>
@@ -79,9 +79,14 @@ public sealed class Names
             "item" => "carried: ((unit: unit, item: item) -> ())?, ",
             _ => "",
         };
-        return $"export type {char.ToUpperInvariant(kind[0])}{kind[1..]}Type = "
-            + $"{{ id: string, from: string, {code}{FieldsOf(fields)} }}";
+        var name = char.ToUpperInvariant(kind[0]) + kind[1..];
+        return $"export type {name}Data = {{ id: string, from: string, {code}"
+            + $"{FieldsOf(fields)} }}\n{Given(name + "Type")}";
     }
+
+    // What a function gives for such data. The checker can't tell which fields it has.
+    private static string Given(string type) =>
+        $"declare extern type {type} with\n  id: string\n  [string]: any\nend\n";
 
     /// <summary>What the core's own files can use.</summary>
     public Definition ForCore(IEnumerable<string> declares) =>

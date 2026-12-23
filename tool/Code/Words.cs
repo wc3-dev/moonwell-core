@@ -75,7 +75,9 @@ public sealed class Words
             || Is("^Type '(?<a>.+)' does not have key '(?<k>\\w+)'"))
         {
             var (key, of) = (Of("k"), Of("a"));
-            if (of is "nil" or "boolean" or "unknown") return null;
+            // a table may come later where there is a 0 or an empty text now
+            if (of is "nil" or "boolean" or "number" or "unknown") return null;
+            if (of == "string" && !line.Contains($":{key}")) return null;
             var function = Regex.IsMatch(of, @"^(<.*>)?\(.*\) -> ");
             if (function) return $"a function has no {key}: call it first, as in died()";
             if (of is "string" or "typeof(string)" or "typeof(table)")
@@ -99,6 +101,10 @@ public sealed class Words
         {
             var (a, b) = (Of("a"), Of("b"));
             if (file.Guessed.Contains(place) || a == "nil") return null;
+            var tables = Parts(a).All(IsTable);
+            var text = Regex.Match(line[Math.Min(found.Column, line.Length)..], "^[\"'](\\w+)");
+            var name = text.Groups[1].Value;
+            if (tables && _names.Contains(name)) return $"write {name} without quotes";
             if (Known(a, true) && Known(b))
             {
                 var act = Regex.IsMatch(a, @"^\([^|]*\) -> [^|]*$") && !b.Contains("->");
@@ -108,8 +114,9 @@ public sealed class Words
 
             // a table or a function, whatever is in it, is never a unit or a number
             var table = Regex.IsMatch(b, @"^(\{[^~&]*\}|setmetatable<.*>|\(.*\) -> .*|\w{3,})$");
-            var known = _handles.Contains(b) || b is "unknown" or "true" or "false";
-            return table && !known && Parts(a).All(_handles.Contains) ? m.Value : null;
+            var plain = _handles.Contains(b) || b is "unknown" or "true" or "false";
+            return (table && !plain && Parts(a).All(_handles.Contains))
+                || (tables && b != "nil" && _handles.Contains(b)) ? m.Value : null;
         }
 
         if (Is("^Operator '.+?' could not be applied to operands? of types? (?<a>.+?)"
@@ -117,8 +124,8 @@ public sealed class Words
         {
             var both = new[] { Of("a"), Of("b") }.Where(t => t != "").ToList();
             if (!both.All(t => Known(t))) return null;
-            var plain = both.All(t => Fits(t, "number | string")) && both.Any(Maybe);
-            return plain ? Nil : m.Value;
+            var nil = both.All(t => Fits(t, "number | string")) && both.Any(Maybe);
+            return nil ? Nil : m.Value;
         }
 
         if (Is("^Cannot compare unrelated types '(?<a>.+?)' and '(?<b>.+?)' with .*")
@@ -140,7 +147,8 @@ public sealed class Words
 
         if (Is("^Table type .* not compatible with type '(?<a>.+?)' because .*field '(?<k>.+?)'"))
         {
-            return Known(Of("a")) ? $"this {Of("a")} needs a field {Of("k")}" : null;
+            var of = Of("a").Replace("Data", "");
+            return Known(Of("a")) ? $"this {of} needs a field {Of("k")}" : null;
         }
 
         if (Is("^Argument count mismatch\\. (?<a>.+)$")) // a map's own function may do with fewer
@@ -154,6 +162,13 @@ public sealed class Words
 
         if (Is("^Not all codepaths")) return file.Typed.Contains(place) ? message : null;
         return Is(Certain) ? message : null;
+    }
+
+    // whether it is one of the core's or the tool's tables, such as Stat<unit, number>
+    private bool IsTable(string type)
+    {
+        var name = Regex.Match(type, @"^\w*").Value;
+        return _types.Contains(name) && !_handles.Contains(name);
     }
 
     private static string There(string kind, string name, string[] names)

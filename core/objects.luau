@@ -2,7 +2,7 @@
 
 type Ranked = number | {number} -- one for all ranks, or one for each
 export type Cast = { caster: unit, target: unit, point: Point, rank: number }
-export type Spell = {
+export type SpellData = {
   id: string, name: string, target: "none" | "point" | "unit", cast: (Cast) -> (),
   icon: string?, hotkey: string?, button: {number}?, tip: (string | {string})?,
   ranks: number?, range: Ranked?, area: Ranked?, mana: Ranked?, cooldown: Ranked?,
@@ -20,27 +20,27 @@ local function object(kind: string, value: any): any
 end
 
 ---A unit type. `lives` plays for each unit of it, for as long as the unit lives.
-function unitType(t: UnitType): UnitType return object("unit", t) end
+function unitType(t: UnitData): UnitType return object("unit", t) end
 
 ---An item type. `carried` plays for a unit and the item, for as long as the living unit has it.
-function itemType(t: ItemType): ItemType return object("item", t) end
+function itemType(t: ItemData): ItemType return object("item", t) end
 
 ---An ability with no code of its own. One that has code is a `spell`.
-function abilityType(t: AbilityType): AbilityType return object("ability", t) end
+function abilityType(t: AbilityData): AbilityType return object("ability", t) end
 
 ---A buff: the icon and text that show on a unit.
-function buffType(t: BuffType): BuffType return object("buff", t) end
+function buffType(t: BuffData): BuffType return object("buff", t) end
 
 ---An upgrade that a building researches.
-function upgradeType(t: UpgradeType): UpgradeType return object("upgrade", t) end
+function upgradeType(t: UpgradeData): UpgradeType return object("upgrade", t) end
 
 ---A tree, a gate or anything else that can be destroyed.
-function destructableType(t: DestructableType): DestructableType
+function destructableType(t: DestructableData): DestructableType
   return object("destructable", t)
 end
 
 ---A doodad.
-function doodadType(t: DoodadType): DoodadType return object("doodad", t) end
+function doodadType(t: DoodadData): DoodadType return object("doodad", t) end
 
 ---- the code of a type plays for each unit of it, or that has the item, whoever made it ----
 
@@ -75,10 +75,10 @@ end
 
 ---- spells ----
 
-local byCode: {[number]: Spell}, taught: {[number]: Stat<unit, boolean>} = {}, {}
+local byCode: {[number]: SpellData}, taught: {[number]: Stat<unit, boolean>} = {}, {}
 
 ---A spell of the map's own: `cast` plays each time that a unit casts it.
-function spell(s: Spell): Spell
+function spell(s: SpellData): Spell
   local here = inner.spells[s.id] -- what the open map holds of it
   s.code, s.order = if here then FourCC(s.id) else nil, if here then here.order else nil
   inner.blank(s) -- the tool finds a place for one that is newer than the open map

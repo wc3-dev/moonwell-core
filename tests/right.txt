@@ -165,3 +165,9 @@ local s = "åäö" for _, v in near(u, 9, function(o) return o ~= u end) do Kill
 each(function() return {} end):run("a", function() print(1) end)
 local list = {} each(function() if not alive(u) then return {} end return list end):run("a", print)
 each(function() if alive(u) then return near(u, 300) end return {} end, 0.5):run("a", function(o) KillUnit(o) end)
+local ring = itemType { id = "I000", from = "ratc", name = "Ring", goldCost = 50 } print(ring.name .. ": " .. ring.goldCost + 1)
+local bolt = spell { id = "A000", name = "Bolt", target = "unit", range = 800, area = { 200, 300 }, cast = function(c) KillUnit(c.target) end } if distance(u, at(0, 0)) < bolt.range then print(#near(u, bolt.area[1])) end
+local shop = { { item = itemType { id = "I000", from = "ratc", name = "Ring" }, price = 5 } } for i, e in shop do print(e.item.name .. ", " .. e.price) UnitAddItemById(u, FourCC(e.item.id)) end
+local bag: {[ItemType]: number} = {} local ring = itemType { id = "I000", from = "ratc" } bag[ring] = (bag[ring] or 0) + 1
+local grid = {} for x = 1, 3 do grid[x] = {} for y = 1, 3 do grid[x][y] = 0 end end local function put(x, y, who) grid[x][y] = { who = who, team = GetOwningPlayer(who) } end put(1, 1, u) local other = grid[1][1] if other ~= 0 and other.team ~= Player(0) then KillUnit(other.who) end
+local slot = { held = "" } local function take(i) slot.held = { item = i, name = GetItemName(i) } end take(UnitItemInSlot(u, 0)) if slot.held ~= "" then print(slot.held.name) end
