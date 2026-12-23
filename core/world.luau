@@ -4,9 +4,7 @@ export type Point = { x: number, y: number }
 export type Where = Point | unit
 
 ---A point.
-function at(x: number, y: number): Point
-  return { x = x, y = y }
-end
+function at(x: number, y: number): Point return { x = x, y = y } end
 
 ---The point where a unit is. Of a point it gives the point itself.
 function place(where: Where): Point
@@ -66,24 +64,23 @@ end
 
 ---Shows a model at a point, or on a unit, for as long as the running script lasts.
 function effect(model: string, where: Where, attach: string?): effect
-  if type(where) ~= "table" then
-    return own(AddSpecialEffectTarget(model, where :: unit, attach or "origin"), DestroyEffect)
-  end
-  local p = where :: Point
-  return own(AddSpecialEffect(model, p.x, p.y), DestroyEffect)
+  local p = place(where)
+  return own(if type(where) == "table" then AddSpecialEffect(model, p.x, p.y)
+    else AddSpecialEffectTarget(model, where :: unit, attach or "origin"), DestroyEffect)
 end
 
 ---Moves a unit in a line, or in an arc of that height, and waits until it is there.
 ---Two moves at once add up.
 function glide(unit: unit, to: Where, seconds: number, arc: number?): ()
-  local steps, goal = math.max(1, math.floor(seconds / 0.02 + 0.5)), place(to)
-  local dx, dy = (goal.x - GetUnitX(unit)) / steps, (goal.y - GetUnitY(unit)) / steps
-  local lift = if arc then give(unit, height, 0) else nil
-  for i = 1, steps do
-    wait(0.02)
-    SetUnitX(unit, GetUnitX(unit) + dx)
-    SetUnitY(unit, GetUnitY(unit) + dy)
-    if arc and lift then lift(4 * i / steps * (1 - i / steps) * arc) end
-  end
-  if lift then lift(0) end
+  race(function() -- a script of its own, so that the height it gives goes with it
+    local steps, goal = math.max(1, math.floor(seconds / 0.02 + 0.5)), place(to)
+    local dx, dy = (goal.x - GetUnitX(unit)) / steps, (goal.y - GetUnitY(unit)) / steps
+    local lift = if arc then give(unit, height, 0) else nil
+    for i = 1, steps do
+      wait(0.02)
+      SetUnitX(unit, GetUnitX(unit) + dx)
+      SetUnitY(unit, GetUnitY(unit) + dy)
+      if arc and lift then lift(4 * i / steps * (1 - i / steps) * arc) end
+    end
+  end)
 end

@@ -45,32 +45,32 @@ function doodadType(t: DoodadData): DoodadType return object("doodad", t) end
 ---- the code of a type plays for each unit of it, or that has the item, whoever made it ----
 
 local living: {[any]: Script?} = {} -- by the unit or the item
-local fallen: {unit} = {} -- a hero comes back, and the game doesn't always say so
 
 local function play(u: unit, thing: any, t: any): ()
   local body = t and (t.lives or t.carried)
   if not body or living[thing] or IsUnitIllusion(u) then return end -- an image has the looks alone
   living[thing] = inner.start(t.name or t.id, function()
     atEnd(function()
-      if alive(u) then return end -- an error has ended it, or the unit has lost the item
+      -- an error has ended it, the unit has lost the item, or the map is over
+      if alive(u) or inner.world.over then return end
       living[thing] = nil
-      fallen[#fallen + 1] = u
+      inner.live(u)
     end)
     died(u):ends()
     if thing == u then body(u) else body(u, thing) end
   end, inner.world, true) -- what it gave stays until then
 end
 
-local function live(u: unit): ()
-  if not alive(u) then
-    fallen[#fallen + 1] = u
-    return
-  end
-  play(u, u, types["unit" .. GetUnitTypeId(u)])
-  for slot = 0, UnitInventorySize(u) - 1 do
-    local i = UnitItemInSlot(u, slot)
-    if i then play(u, i, types["item" .. GetItemTypeId(i)]) end
-  end
+function inner.live(u: unit): ()
+  detach("a life", function() -- a dead hero comes back, and the game doesn't always say so
+    waitUntil(function() return alive(u) or GetUnitTypeId(u) == 0 end)
+    if GetUnitTypeId(u) == 0 then return end
+    play(u, u, types["unit" .. GetUnitTypeId(u)])
+    for slot = 0, UnitInventorySize(u) - 1 do
+      local i = UnitItemInSlot(u, slot)
+      if i then play(u, i, types["item" .. GetItemTypeId(i)]) end
+    end
+  end)
 end
 
 ---- spells ----
@@ -110,8 +110,7 @@ function cast(unit: unit, spell: Spell, where: Where?): boolean
   local order = spell.order or ""
   if not where then return IssueImmediateOrder(unit, order) end
   if type(where) ~= "table" then return IssueTargetOrder(unit, order, where :: unit) end
-  local p = where :: Point
-  return IssuePointOrder(unit, order, p.x, p.y)
+  return IssuePointOrder(unit, order, (where :: Point).x, (where :: Point).y)
 end
 
 ---- what the core listens to, from the moment that the map's files are loaded ----
@@ -138,8 +137,8 @@ function inner.listen(): ()
   local all, bounds = own(CreateRegion(), RemoveRegion), own(GetWorldBounds(), RemoveRect)
   RegionAddRect(all, bounds)
   local function comes(t: trigger) TriggerRegisterEnterRegion(t, all, nil) end
-  inner.hear(comes, "a unit comes", function() live(GetTriggerUnit()) end)
-  for _, u in ipairs(near(at(0, 0), 100000)) do live(u) end -- those that are there already
+  inner.hear(comes, "a unit comes", function() inner.live(GetTriggerUnit()) end)
+  for _, u in ipairs(near(at(0, 0), 100000)) do inner.live(u) end -- those that are there already
   local PICK, DROP = EVENT_PLAYER_UNIT_PICKUP_ITEM, EVENT_PLAYER_UNIT_DROP_ITEM
   inner.hear({ PICK, DROP }, "an item", function()
     local i = GetManipulatedItem()
@@ -147,18 +146,5 @@ function inner.listen(): ()
     living[i] = nil
     if GetTriggerEventId() ~= PICK then return end
     play(GetTriggerUnit(), i, types["item" .. GetItemTypeId(i)])
-  end)
-
-  detach("the fallen", function()
-    while true do
-      wait(0.1)
-      for i = #fallen, 1, -1 do
-        local u = fallen[i]
-        if alive(u) or GetUnitTypeId(u) == 0 then
-          table.remove(fallen, i)
-          if alive(u) then live(u) end
-        end
-      end
-    end
   end)
 end

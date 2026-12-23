@@ -44,6 +44,49 @@ scene("a panel of another player's is not seen here", function()
   check("nothing of it is looked at", frame == nil and set == 0, set)
 end)
 
+scene("what is in a frame is hidden with it", function()
+  local hidden = false
+  local inside, tip: framehandle, framehandle = nil :: any, nil :: any
+  show(me, { texture = BACK, x = 0.3, y = 0.3, wide = 0.1, high = 0.05,
+    hidden = function() return hidden end, parts = {
+      {
+        kind = "TEXT", wide = 0.1, high = 0.02, text = "inside",
+        sees = { { set = function(f: framehandle) inside = f end, to = 1 } },
+        tip = { texture = BACK, wide = 0.1, high = 0.05, sees = {
+          { set = function(f: framehandle) tip = f end, to = 1 },
+        } },
+      },
+    } })
+  wait(0.2)
+  check("it can be seen", BlzFrameIsVisible(inside))
+  check("a tooltip only with the mouse there", not BlzFrameIsVisible(tip))
+  hidden = true
+  wait(0.2)
+  check("it is hidden with the frame", not BlzFrameIsVisible(inside))
+  hidden = false
+  wait(0.2)
+  check("and comes back with it", BlzFrameIsVisible(inside))
+end)
+
+scene("a scale and a point of a frame", function()
+  local frames: {framehandle} = {}
+  local function keep(i: number): any
+    return { { set = function(f: framehandle) frames[i] = f end, to = 1 } }
+  end
+  show(me, {
+    texture = BACK, point = FRAMEPOINT_TOPRIGHT, x = -0.01, y = 0.1, wide = 0.1, high = 0.05,
+    scale = 2, sees = keep(1), parts = {
+      { texture = BACK, x = 0.01, y = 0.01, wide = 0.02, high = 0.02, sees = keep(2), parts = {
+        { texture = BACK, wide = 0.01, high = 0.01, sees = keep(3) },
+      } },
+    },
+  })
+  wait(0.2)
+  local function wide(i: number): number return BlzFrameGetWidth(frames[i]) end
+  check("the frame is twice as wide", math.abs(wide(1) - 0.2) < 0.001, wide(1))
+  check("so is what is in it", math.abs(wide(2) - 0.04) < 0.001, wide(2))
+end)
+
 scene("a button plays a script for everyone", function()
   local clicks, who: player?, button: framehandle = 0, nil, nil :: any
   show(me, {

@@ -129,12 +129,8 @@ local chat = event("chat", function(t) TriggerRegisterPlayerChatEvent(t, Player(
 swing(boss):on(function(attacker) SetUnitFacing(boss, 0) end)
 ```
 
-One that only your map knows of has no function, and is told with `happen(event, what, to?, by?)`:
-
-```lua
-local solved = event("solved") :: Event<string>
-happen(solved, "the third door", Player(0))
-```
+One that only your map knows of has no function: `local solved = event("solved") :: Event<string>`.
+`happen(solved, "the third door", player)` tells it: what, then to whom and by whom if that matters.
 
 ## Numbers that change
 
@@ -158,8 +154,7 @@ that the game keeps:
 
 ```lua
 local income: Stat<player, number> = { name = "income", base = 10 }
-local mana: Stat<unit, number> = { name = "mana", base = 0,
-  read = function(u) return BlzGetUnitMaxMana(u) end,
+local mana: Stat<unit, number> = { name = "mana", base = 0, read = BlzGetUnitMaxMana,
   write = function(u, value) BlzSetUnitMaxMana(u, math.floor(value)) end }
 ```
 
@@ -231,7 +226,7 @@ the game to be opened again, and `mw play` says so.
 ## What one player sees
 
 ```lua
-show(player, { x = 0.02, y = 0.08, wide = 0.2, high = 0.05, texture = back, parts = {
+show(player, { x = 0.05, y = 0.08, wide = 0.2, high = 0.05, texture = back, parts = {
   { kind = "TEXT", x = 0.01, y = 0.01, wide = 0.18, high = 0.012,
     text = function() return "Life " .. math.floor(GetWidgetLife(hero)) end },
   { kind = "GLUETEXTBUTTON", from = "ScriptDialogButton", x = 0.01, y = 0.025, wide = 0.08,
@@ -241,8 +236,11 @@ show(player, { x = 0.02, y = 0.08, wide = 0.2, high = 0.05, texture = back, part
 
 `show` shows a frame and its parts to one player while the script lasts. Any field can be left out.
 `kind` is any of the game's frame types, `from` a template of the game's. `x` and `y` count right
-and down from the corner of the frame around it; the screen is 0.8 by 0.6. `text`, `texture` and
-`hidden` are values, or functions that are looked at every 0.1 seconds. Other settings and events:
+and down from the top left of the frame around it, or with `point = FRAMEPOINT_BOTTOMRIGHT` from
+there. Around the outermost is the window, 0.6 high and 0.8 wide or more. `scale` and `hidden` go
+for the parts too, and a later part is over an earlier one. `tip` is a frame that is there while the
+mouse is on this one, if that is a text or a button. `text`, `texture` and `hidden` are values, or
+functions that are looked at every 0.1 seconds. Other settings and events:
 
 ```lua
 sees = { { set = BlzFrameSetAlpha, to = function() return GetHeroLevel(hero) * 20 end } },
@@ -250,7 +248,9 @@ hears = { { event = FRAMEEVENT_EDITBOX_ENTER, body = function(player, text, valu
 ```
 
 What is looked at runs on that player's computer alone, so it may look at the game but not change
-it. `click` and `body` are scripts that run for everyone.
+it. `click` and `body` are scripts that run for everyone. The game's own interface covers yours. In
+the window's middle, `{ set = BlzFrameSetParent, to = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0) }`
+puts the outermost frame over it.
 
 | Name | |
 |---|---|
@@ -262,8 +262,7 @@ it. `click` and `body` are scripts that run for everyone.
 In a game over the network every computer plays the whole map, and all must come to the same state,
 or players are thrown out. The core refuses what usually causes it:
 
-- `GetLocalPlayer` is not there. `show`, `only` and `ask` do what it was for, and what runs in them
-  cannot change the game.
+- `GetLocalPlayer` is not there. `show`, `only` and `ask` do what it was for.
 - What differs between computers, such as `os.clock()` or the camera, can only be read there.
 - `pairs` and `for k, v in t` go in a fixed order: numbers, then texts. Other keys are refused.
 

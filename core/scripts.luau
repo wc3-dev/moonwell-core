@@ -9,9 +9,8 @@ local TICK = 0.02
 local tick, ending = 0, 0
 
 local function new(name: string, parent: Script?, stays: boolean): Script
-  local s = { name = name, parent = parent, stays = stays, made = {}, over = false }
-  s.thread, s.turn, s.began = nil :: thread?, 0, tick
-  return s
+  return { name = name, parent = parent, stays = stays, made = {}, over = false,
+    thread = nil, turn = 0, began = tick }
 end
 
 local world = new("map", nil, true) -- the whole map: ending it takes everything back
@@ -53,14 +52,13 @@ end
 
 local function start(name: string, body: () -> (), parent: Script, stays: boolean): Script
   local s = new(name, parent, stays)
-  if parent.over then
-    s.over = true
+  s.thread, s.over = coroutine.create(body), parent.over
+  if s.over then
     note(s)
-    return s
+  else
+    parent.made[#parent.made + 1] = s
+    resume(s)
   end
-  s.thread = coroutine.create(body)
-  parent.made[#parent.made + 1] = s
-  resume(s)
   return s
 end
 
@@ -167,11 +165,10 @@ function each<T>(members: () -> {T}, every: number?): Each<T>
   return { run = go }
 end
 
-local HERE: {boolean}, GONE: {boolean} = { true }, {}
 ---Something that holds or not. With `:run(name, body)` the body runs while it holds, and again each
 ---time that it holds again.
 function during(holds: () -> boolean, every: number?): During
-  return each(function() return if holds() then HERE else GONE end, every) :: any
+  return each(function() return if holds() then { true } else {} end, every) :: any
 end
 
 ---- for the rest of the core ----
