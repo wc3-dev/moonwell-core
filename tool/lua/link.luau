@@ -110,6 +110,8 @@ function mw.play(id: number): ()
   end)
 end
 
+local room = 0 -- for so many more values that tables hold
+
 ---A value as text that tells a reader what it is.
 function mw.show(value: any, deep: number): string
   local kind = type(value)
@@ -122,15 +124,19 @@ function mw.show(value: any, deep: number): string
       GetUnitName(value), id, GetUnitX(value), GetUnitY(value), GetWidgetLife(value))
   end
   if kind ~= "table" then return tostring(value) end
-  if deep > 1 then return "{...}" end
-  local parts, count = {}, 0
+  if deep == 0 then room = 60 end
+  local parts = {}
   for key, held in next, value do
-    count += 1
-    if count > 40 then break end
-    local name = if type(key) == "number" then "" else mw.show(key, 0) .. " = "
-    parts[count] = name .. mw.show(held, deep + 1)
+    room -= 1
+    if deep > 3 or room < 0 then
+      parts[#parts + 1] = "..."
+      break
+    end
+    local name = if type(key) == "string" then key else mw.show(key, deep + 1)
+    local shown = mw.show(held, deep + 1)
+    parts[#parts + 1] = if key == #parts + 1 then shown else `{name} = {shown}`
   end
-  return "{ " .. table.concat(parts, ", ") .. " }"
+  return if #parts == 0 then "{}" else "{ " .. table.concat(parts, ", ") .. " }"
 end
 
 ---Runs code as a script of the map, and tells what it returns. What it makes stays.
