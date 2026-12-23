@@ -8,19 +8,34 @@ public sealed record Look(bool Hidden = false, string? Graphics = null, int Wide
 /// <summary>A Warcraft III with a map open in it.</summary>
 public sealed class Warcraft : IDisposable
 {
+    private static readonly string Map = Path.Combine(Path.GetTempPath(), "mw", "map.w3x");
     private readonly Settings _settings;
     private readonly Job _job;
     private readonly Stopwatch _open = Stopwatch.StartNew();
 
-    /// <summary>Opens a map and waits until it says that it plays. Gives what it said until then.</summary>
-    public Warcraft(string map, Look look, Action<string> say)
+    /// <summary>
+    /// Has a map written, when no other game is open, opens it and waits until it says that it
+    /// plays.
+    /// </summary>
+    public Warcraft(Action<string> write, Look look, Action<string> say)
     {
         var program = Path.Combine(Paths.Game, "_retail_", "x86_64", "Warcraft III.exe");
         _settings = new Settings(say);
+        try
+        {
+            write(Map);
+        }
+        catch
+        {
+            _settings.Dispose();
+            throw;
+        }
+
         Link = new Link();
         _open.Restart();
-        var graphics = look.Graphics switch { "classic" => " -hd 0", "reforged" => " -hd 2", _ => "" };
-        _job = new Job(program, $"-launch -nowfpause -windowmode windowedfullscreen{graphics} -loadfile \"{map}\"", look.Hidden);
+        var options = "-launch -nowfpause -windowmode windowedfullscreen";
+        options += look.Graphics switch { "classic" => " -hd 0", "reforged" => " -hd 2", _ => "" };
+        _job = new Job(program, $"{options} -loadfile \"{Map}\"", look.Hidden);
         try
         {
             for (var next = 0.0; !Link.Hear().Contains("open"); Thread.Sleep(20))
@@ -28,14 +43,15 @@ public sealed class Warcraft : IDisposable
                 if (_job.Ended) throw new Problem("the game closed as it started");
                 if (Seconds > 150)
                 {
-                    throw new Problem(Holds(map) ? "the map does not start: its script may be broken"
+                    throw new Problem(Holds(Map)
+                        ? "the map does not start: its script may be broken"
                         : "the game never opened the map: is Battle.net open and signed in?");
                 }
 
                 if (Seconds < next) continue;
                 next = Seconds + 2;
                 if (look.Wide > 0) _job.Resize(look.Wide, look.High);
-                if (Holds(map)) _job.Press(0x20, 0x39); // the space bar, to go on from the loading screen
+                if (Holds(Map)) _job.Press(0x20, 0x39); // the space bar, on from the loading screen
             }
         }
         catch
@@ -67,7 +83,7 @@ public sealed class Warcraft : IDisposable
         }
     }
 
-    /// <summary>Goes on after the game has paused itself: F10 opens its menu and Escape closes it.</summary>
+    /// <summary>Goes on after the game has paused itself: F10 and Escape do that.</summary>
     public void Resume()
     {
         _job.Press(0x79, 0x44);
@@ -75,7 +91,7 @@ public sealed class Warcraft : IDisposable
         _job.Press(0x1B, 0x01);
     }
 
-    /// <summary>Has the game take a picture of itself, and moves it to a file. Gives the file's whole name.</summary>
+    /// <summary>Has the game take a picture of itself. Gives the file's whole name.</summary>
     public string Picture(string file)
     {
         var folder = Path.Combine(Paths.Documents, "ScreenShots");

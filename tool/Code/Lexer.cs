@@ -8,7 +8,7 @@ public sealed class CodeError(string file, int line, string message)
 
 public enum Kind { Name, Keyword, Number, Text, Sign, End }
 
-/// <summary>A word or sign of the source. <c>Before</c> holds the line breaks and one blank.</summary>
+/// <summary>A word or sign. <c>Before</c> holds the line breaks before it, or one blank.</summary>
 public readonly record struct Token(Kind Kind, string Text, string Before, int At, int Line)
 {
     public int EndsAt => At + Length;
@@ -43,6 +43,9 @@ public static class Lexer
         var spaced = false;
         var before = new StringBuilder();
 
+        char Char(int place) => place < text.Length ? text[place] : '\0';
+        static bool InName(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
+
         void Add(Kind kind, string value, int from)
         {
             var token = new Token(kind, value, before.ToString(), from, line);
@@ -62,8 +65,8 @@ public static class Lexer
         int LongEnd(int from)
         {
             var level = from + 1;
-            while (level < text.Length && text[level] == '=') level++;
-            if (text[from] != '[' || level >= text.Length || text[level] != '[') return -1;
+            while (Char(level) == '=') level++;
+            if (Char(from) != '[' || Char(level) != '[') return -1;
             var close = "]" + new string('=', level - from - 1) + "]";
             var end = text.IndexOf(close, level + 1, StringComparison.Ordinal);
             if (end < 0) throw new CodeError(file, line, "a text that never ends");
@@ -119,9 +122,9 @@ public static class Lexer
             if (at >= text.Length) break;
             var c = text[at];
             var from = at;
-            if (c == '-' && at + 1 < text.Length && text[at + 1] == '-')
+            if (c == '-' && Char(at + 1) == '-')
             {
-                var end = at + 2 < text.Length ? LongEnd(at + 2) : -1;
+                var end = LongEnd(at + 2);
                 if (end < 0) end = text.IndexOf('\n', at) is var n and >= 0 ? n : text.Length;
                 before.Append(Skip(end));
                 spaced = true;
@@ -132,21 +135,22 @@ public static class Lexer
             spaced = false;
             if (char.IsAsciiLetter(c) || c == '_')
             {
-                while (at < text.Length && (char.IsAsciiLetterOrDigit(text[at]) || text[at] == '_')) at++;
+                while (InName(Char(at))) at++;
                 var word = text[from..at];
                 Add(Keywords.Contains(word) ? Kind.Keyword : Kind.Name, word, from);
             }
-            else if (char.IsAsciiDigit(c) || (c == '.' && at + 1 < text.Length && char.IsAsciiDigit(text[at + 1])))
+            else if (char.IsAsciiDigit(c) || (c == '.' && char.IsAsciiDigit(Char(at + 1))))
             {
-                while (at < text.Length && (char.IsAsciiLetterOrDigit(text[at]) || text[at] is '_' or '.'
-                    || (text[at] is '+' or '-' && text[at - 1] is 'e' or 'E' && text[from..at] is not ['0', 'x' or 'X', ..])))
+                var hex = c == '0' && Char(at + 1) is 'x' or 'X'; // where 1e-2 is a difference
+                while (InName(Char(at)) || Char(at) == '.'
+                    || (Char(at) is '+' or '-' && !hex && Char(at - 1) is 'e' or 'E'))
                 {
                     at++;
                 }
 
                 var number = text[from..at].Replace("_", "");
-                if (number is ['0', 'b' or 'B', ..]) number = Convert.ToInt64(number[2..], 2).ToString();
-                Add(Kind.Number, number, from);
+                var binary = number is ['0', 'b' or 'B', ..];
+                Add(Kind.Number, binary ? $"{Convert.ToInt64(number[2..], 2)}" : number, from);
             }
             else if (c is '"' or '\'')
             {
@@ -161,6 +165,7 @@ public static class Lexer
                 }
 
                 Add(Kind.Text, text[from..at], from);
+                line += text.AsSpan(from, at - from).Count('\n');
             }
             else if (c == '[' && LongEnd(at) is var end and >= 0)
             {
@@ -182,8 +187,10 @@ public static class Lexer
             }
             else
             {
-                if (texts.Count > 0 && c is '{' or '}') texts.Push(texts.Pop() + (c == '{' ? 1 : -1));
-                var sign = Signs.FirstOrDefault(s => string.CompareOrdinal(text, at, s, 0, s.Length) == 0) ?? c.ToString();
+                var brace = c == '{' ? 1 : c == '}' ? -1 : 0;
+                if (texts.Count > 0) texts.Push(texts.Pop() + brace);
+                bool Here(string s) => string.CompareOrdinal(text, at, s, 0, s.Length) == 0;
+                var sign = Signs.FirstOrDefault(Here) ?? c.ToString();
                 at += sign.Length;
                 Add(Kind.Sign, sign, from);
             }

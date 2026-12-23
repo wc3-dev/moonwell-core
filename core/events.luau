@@ -122,7 +122,8 @@ end
 ---Runs all the bodies until the first returns, ends the others, and gives its number.
 ---Gives 0 when all of them ended before they returned.
 function race(...: () -> ()): number
-  local first, left, parts, over = 0, select("#", ...), {} :: {Script}, event("race") :: Event<number>
+  local first, left, parts = 0, select("#", ...), {} :: {Script}
+  local over = event("race") :: Event<number>
   for i, body in ipairs { ... } do
     if first > 0 then break end
     parts[i] = run("race " .. i, function()

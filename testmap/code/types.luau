@@ -10,13 +10,19 @@ types.guard = unitType {
   end,
 }
 
-types.key = itemType { id = "I000", from = "ratc", name = "Warden's Key", goldCost = 123, level = 7 }
+types.key = itemType {
+  id = "I000", from = "ratc", name = "Warden's Key", goldCost = 123, level = 7,
+}
 types.bark = abilityType {
   id = "A000", from = "AHad", name = "Bark", levels = 1, armorBonus_Had1 = 7, areaOfEffect = 300,
   buffs = "B000",
 }
-types.barkBuff = buffType { id = "B000", from = "BHad", tooltip = "Bark", tooltipExtended = "Hard skin." }
-types.steel = upgradeType { id = "R000", from = "Rhme", levels = 2, name = { "Steel", "Good steel" } }
+types.barkBuff = buffType {
+  id = "B000", from = "BHad", tooltip = "Bark", tooltipExtended = "Hard skin.",
+}
+types.steel = upgradeType {
+  id = "R000", from = "Rhme", levels = 2, name = { "Steel", "Good steel" },
+}
 types.crate = destructableType { id = "B001", from = "LTlt", name = "Old Tree", hitPoints = 77 }
 types.stone = doodadType { id = "D000", from = "LOrb", name = "Stone" }
 

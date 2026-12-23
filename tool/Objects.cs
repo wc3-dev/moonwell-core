@@ -1,20 +1,23 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using MirrorImaged.Lua;
 using Mw.Code;
 
 namespace Mw;
 
-/// <summary>A unit type, a spell or the like: its values as the code gives them, by name and rank.</summary>
-public sealed record Thing(string Kind, string Id, List<(string Name, int Rank, object Value)> Values)
+/// <summary>A unit type, a spell or the like, with its values as the code gives them.</summary>
+public sealed record Thing(
+    string Kind, string Id, List<(string Name, int Rank, object Value)> Values)
 {
-    public string From => Text("from") ?? "";
-    public string Name => Text("name") ?? Id;
-    public string? Text(string name) => Values.FirstOrDefault(v => v.Name == name).Value as string;
+    public string From => Value("from") as string ?? "";
+    public string Name => Value("name") as string ?? Id;
+    public string Target => Value("target") as string ?? "none";
+    public int Ranks => Number("ranks", 1);
 
-    /// <summary>How many ranks a spell has.</summary>
-    public int Ranks => Values.FirstOrDefault(v => v.Name == "ranks").Value is { } ranks ? (int)Convert.ToSingle(ranks) : 1;
+    public int Number(string name, int otherwise) =>
+        Value(name) is { } value ? (int)Convert.ToSingle(value) : otherwise;
 
-    public string Target => Text("target") ?? "none";
+    private object? Value(string name) => Values.FirstOrDefault(v => v.Name == name).Value;
 }
 
 /// <summary>
@@ -25,13 +28,14 @@ public static class Objects
 {
     private static readonly Dictionary<string, (string File, bool Ranks)> Kinds = new()
     {
-        ["unit"] = ("war3map.w3u", false), ["item"] = ("war3map.w3t", false), ["ability"] = ("war3map.w3a", true),
-        ["buff"] = ("war3map.w3h", false), ["upgrade"] = ("war3map.w3q", true),
-        ["destructable"] = ("war3map.w3b", false), ["doodad"] = ("war3map.w3d", true),
+        ["unit"] = ("war3map.w3u", false), ["item"] = ("war3map.w3t", false),
+        ["ability"] = ("war3map.w3a", true), ["buff"] = ("war3map.w3h", false),
+        ["upgrade"] = ("war3map.w3q", true), ["destructable"] = ("war3map.w3b", false),
+        ["doodad"] = ("war3map.w3d", true),
     };
 
-    /// <summary>Loads the map's files, given as the script that starts them, and gives what they define.</summary>
-    public static List<Thing> Find(string script, string load, Names names)
+    /// <summary>Runs the script that loads the map's files, and gives what they define.</summary>
+    public static List<Thing> Find(string script, Names names)
     {
         var things = new List<Thing>();
         var wrong = new List<string>();
@@ -47,15 +51,16 @@ public static class Objects
         try
         {
             lua.Run(Empty(names.Natives), "natives");
-            lua.Run(script + "\n" + load, "map");
+            lua.Run(script, "map");
         }
         catch (MirrorImaged.LuaException e)
         {
             wrong.Add(e.Message);
         }
 
-        if (wrong.Count > 0) throw new Problem(string.Join('\n', wrong) + "\n  as the map's files are loaded without the game, to find its object data");
-        return things;
+        if (wrong.Count == 0) return things;
+        throw new Problem(string.Join('\n', wrong)
+            + "\n  as the map's files are loaded without the game, to find its object data");
     }
 
     // The game's functions, each giving nothing, 0, "" or a thing, and its constants.
@@ -66,29 +71,29 @@ public static class Objects
             "()" => "", "number" => "0", "string" => "''", "boolean" => "false", _ => "nothing",
         };
 
-        var text = new StringBuilder("function FourCC(s) return (string.unpack('>i4', s)) end\n");
+        var text = new StringBuilder();
         foreach (var line in natives.Split('\n'))
         {
-            if (line.StartsWith("declare function ") && !line.StartsWith("declare function FourCC"))
+            if (Regex.Match(line, @"^declare function (\w+)\(.*\): (\S+)$") is { Success: true } f)
             {
-                var name = line[17..line.IndexOf('(')];
-                text.Append($"function {name}() return {Value(line[(line.LastIndexOf("): ") + 3)..])} end\n");
+                text.Append($"function {f.Groups[1]}() return {Value(f.Groups[2].Value)} end\n");
             }
-            else if (line.StartsWith("declare ") && line.IndexOf(": ") is var at and > 0 && !line.Contains('(') && !line.EndsWith('{'))
+            else if (Regex.Match(line, @"^declare (\w+): (\w+)$") is { Success: true } c)
             {
-                text.Append($"{line[8..at]} = {Value(line[(at + 2)..])}\n");
+                text.Append($"{c.Groups[1]} = {Value(c.Groups[2].Value)}\n");
             }
         }
 
-        return text.ToString();
+        return text + "function FourCC(s) return (string.unpack('>i4', s)) end\n";
     }
 
-    /// <summary>The files with the World Editor's object data and the things, by their name in the map.</summary>
-    public static Dictionary<string, byte[]> Write(string map, IReadOnlyList<Thing> things, Names names)
+    /// <summary>The World Editor's object files with the things added, by their names.</summary>
+    public static Dictionary<string, byte[]> Write(string map, List<Thing> things, Names names)
     {
         foreach (var same in things.GroupBy(t => t.Id).Where(g => g.Count() > 1))
         {
-            throw new Problem($"{string.Join(" and ", same.Select(t => $"\"{t.Name}\""))} have the same id, {same.Key}");
+            var those = string.Join(" and ", same.Select(t => $"\"{t.Name}\""));
+            throw new Problem($"{those} have the same id, {same.Key}");
         }
 
         var files = new Dictionary<string, byte[]>();
@@ -99,14 +104,15 @@ public static class Objects
             var file = new ObjectFile(File.Exists(path) ? File.ReadAllBytes(path) : null, ranks);
             foreach (var thing in kind)
             {
-                if (thing.Id.Length != 4 || thing.From.Length != 4)
+                foreach (var code in new[] { thing.Id, thing.From })
                 {
-                    throw new Problem($"\"{thing.Name}\": id and from are codes of four letters, not \"{thing.Id}\" and \"{thing.From}\"");
+                    if (Regex.IsMatch(code, "^[A-Za-z0-9]{4}$")) continue;
+                    throw Wrong(thing, $"\"{code}\" is not a code of four letters and digits");
                 }
 
                 if (!file.Add(thing.From, thing.Id, Fields(thing, names, ranks)))
                 {
-                    throw new Problem($"\"{thing.Name}\": the World Editor's data has the id {thing.Id} too");
+                    throw Wrong(thing, $"the World Editor's data has the id {thing.Id} too");
                 }
             }
 
@@ -116,25 +122,32 @@ public static class Objects
         return files;
     }
 
+    private static Problem Wrong(Thing thing, string message) =>
+        new($"\"{thing.Name}\": {message}");
+
     private static List<Change> Fields(Thing thing, Names names, bool ranks)
     {
-        var fields = names.Fields[thing.Kind];
-        var levels = thing.Values.Where(v => v.Name == "levels").Select(v => (int)Convert.ToSingle(v.Value)).FirstOrDefault();
-        if (levels == 0) levels = Math.Max(thing.Kind == "doodad" ? 10 : 4, thing.Values.Max(v => v.Rank));
+        var most = Math.Max(thing.Kind == "doodad" ? 10 : 4, thing.Values.Max(v => v.Rank));
+        var levels = thing.Number("levels", most); // a value for all levels is written for each
         var changes = new List<Change>();
-        foreach (var (name, rank, value) in thing.Values.Where(v => v.Name is not ("id" or "from")).OrderBy(v => v.Name, StringComparer.Ordinal))
+        var values = thing.Values.Where(v => v.Name is not ("id" or "from"));
+        foreach (var (name, rank, value) in values.OrderBy(v => v.Name, StringComparer.Ordinal))
         {
-            var field = fields.GetValueOrDefault(name) ?? throw new Problem($"\"{thing.Name}\": there is no field {name}");
+            var field = names.Fields[thing.Kind].GetValueOrDefault(name)
+                ?? throw Wrong(thing, $"there is no field {name}");
             var made = value switch
             {
-                bool yes => (object)(yes ? 1 : 0),
+                bool yes => yes ? 1 : 0,
                 float number when field.Type is "int" => number == MathF.Floor(number) ? (int)number
-                    : throw new Problem($"\"{thing.Name}\": {name} takes whole numbers, not {number}"),
+                    : throw Wrong(thing, $"{name} takes whole numbers, not {number}"),
                 int number when field.Type is "real" or "unreal" => (float)number,
                 _ => value,
             };
-            var all = field.Levels && rank == 0 ? Enumerable.Range(1, levels) : [rank];
-            changes.AddRange(all.Select(r => new Change(field.Id, field.Type == "unreal", ranks && field.Levels ? r : 0, field.Data, made)));
+            foreach (var r in field.Levels && rank == 0 ? Enumerable.Range(1, levels) : [rank])
+            {
+                var level = ranks && field.Levels ? r : 0;
+                changes.Add(new Change(field.Id, field.Type == "unreal", level, field.Data, made));
+            }
         }
 
         return changes;
@@ -166,7 +179,8 @@ public sealed class ObjectFile
         for (var i = 0; i < _own; i++) _ids.Add(Skip(reader));
     }
 
-    private static string Code(BinaryReader reader) => Encoding.Latin1.GetString(reader.ReadBytes(4));
+    private static string Code(BinaryReader reader) =>
+        Encoding.Latin1.GetString(reader.ReadBytes(4));
 
     private string Skip(BinaryReader reader) // one object; gives its id
     {

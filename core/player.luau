@@ -8,6 +8,7 @@ export type Frame = {
   click: ((player: player) -> ())?, parts: {Frame}?,
   sees: {{ set: (framehandle, any) -> ...any, to: any }}?, -- any other setting of a frame
   hears: {{ event: frameeventtype, body: (player, string, number) -> () }}?, -- any other event
+  [string]: never,
 }
 type Follow = { frame: framehandle, set: (framehandle, any) -> ...any, to: any, last: any }
 

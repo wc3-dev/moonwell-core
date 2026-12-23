@@ -36,12 +36,15 @@ scene("items, abilities, buffs, upgrades and trees", function()
   local was = BlzGetUnitArmor(u)
   UnitAddAbility(u, FourCC(types.bark.id))
   wait(2.5)
-  check("a passive spell with a number of its own", close(BlzGetUnitArmor(u), was + 7), BlzGetUnitArmor(u))
+  local has = BlzGetUnitArmor(u)
+  check("a passive spell with a number of its own", close(has, was + 7), has)
   check("its buff", GetUnitAbilityLevel(u, FourCC(types.barkBuff.id)) == 1)
   local steel = FourCC(types.steel.id)
-  check("an upgrade", GetPlayerTechMaxAllowed(Player(0), steel) == 2, GetPlayerTechMaxAllowed(Player(0), steel))
+  local levels = GetPlayerTechMaxAllowed(Player(0), steel)
+  check("an upgrade", levels == 2, levels)
   check("the names of its levels", GetObjectName(steel) == "Steel", GetObjectName(steel))
-  local tree = own(CreateDestructable(FourCC(types.crate.id), 500, 500, 0, 1, 0), RemoveDestructable)
+  local crate = CreateDestructable(FourCC(types.crate.id), 500, 500, 0, 1, 0)
+  local tree = own(crate, RemoveDestructable)
   what = `{GetDestructableName(tree)}, {GetDestructableMaxLife(tree)}`
   check("a tree", what == "Old Tree, 77.0", what)
 end)
@@ -53,7 +56,8 @@ scene("the code of a type, for every way that a unit of it comes to life", funct
   end
   local made: {[string]: unit} = {}
   local plain = BlzGetUnitArmor(spawn("Hpal", Player(0), at(-1500, 900)))
-  local camp, mage = spawn(types.camp, Player(0), at(-1200, -600)), spawn("Hamg", Player(0), at(-600, -1000))
+  local camp = spawn(types.camp, Player(0), at(-1200, -600))
+  local mage = spawn("Hamg", Player(0), at(-600, -1000))
   local bounds, everywhere = own(GetWorldBounds(), RemoveRect), own(CreateRegion(), RemoveRegion)
   RegionAddRect(everywhere, bounds)
   local comes = event("comes", function(t) TriggerRegisterEnterRegion(t, everywhere, nil) end,
@@ -94,7 +98,8 @@ scene("the code of a type, for every way that a unit of it comes to life", funct
       tougher(hero, plain, "a hero")
       KillUnit(hero)
       wait(3)
-      check("nothing is left while he is dead", close(BlzGetUnitArmor(hero), plain), BlzGetUnitArmor(hero))
+      local dead = BlzGetUnitArmor(hero)
+      check("nothing is left while he is dead", close(dead, plain), dead)
       ReviveHero(hero, 900, 900, false)
       wait(0.25)
       tougher(hero, plain, "revived")
@@ -109,7 +114,8 @@ scene("the code of a type, for every way that a unit of it comes to life", funct
       tougher(hero, plain, "back by an Ankh")
     end,
     function()
-      local hero, asked = spawn("Hpal", Player(0), at(900, 300)), spawn(types.recruit, Player(0), at(1000, 300))
+      local hero = spawn("Hpal", Player(0), at(900, 300))
+      local asked = spawn(types.recruit, Player(0), at(1000, 300))
       made.asked = asked
       local wand = UnitAddItemById(hero, FourCC("will"))
       wait(0.1)

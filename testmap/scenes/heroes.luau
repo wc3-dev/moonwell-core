@@ -1,5 +1,6 @@
 -- Harder effects, written with the core's names only.
-local storm, flurry, step, warden = require "storm", require "flurry", require "step", require "warden"
+local flurry, step = require "flurry", require "step"
+local storm, warden = require "storm", require "warden"
 
 local function still(what: string, x: number, y: number): unit
   local u = spawn(what, Player(1), at(x, y))
@@ -9,7 +10,7 @@ end
 
 scene("blade storm: three images walk in, two touch and become one", function()
   local hero, images, grunts = spawn("Hpal", Player(0), at(-900, 0)), {} :: {unit}, {} :: {unit}
-  for i, p in { at(0, 0), at(0, 260), at(0, -1500) } do images[i] = spawn("hfoo", Player(0), p, 0) end
+  for i, y in { 0, 260, -1500 } do images[i] = spawn("hfoo", Player(0), at(0, y), 0) end
   for i = 1, 4 do grunts[i] = still("ogru", 900 + i * 40, 100) end
   local life, from, left = GetWidgetLife(grunts[1]), now(), {} :: {number}
   for i, image in images do
@@ -39,7 +40,8 @@ scene("flurry: each third hit is followed by two more", function()
     wait(1.5)
   end, function() wait(20) end)
   local due = 2 * (landed // 3)
-  check("two more for each third", landed >= 6 and (extra == due or extra == due - 1), `{extra} after {landed}`)
+  local right = landed >= 6 and (extra == due or extra == due - 1)
+  check("two more for each third", right, `{extra} after {landed}`)
 end)
 
 scene("phantom step cuts each foe on the way once", function()

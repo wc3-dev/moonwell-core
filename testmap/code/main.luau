@@ -1,7 +1,8 @@
 -- A busy battle: two armies, two captains with all the spells here, the Warden, and scripts that
 -- meddle with everyone. `mw twin` plays it as two players, who must see the same battle.
-local skyfall, storm, flurry, warden = require "skyfall", require "storm", require "flurry", require "warden"
-local more = require "more"
+local flurry, more, skyfall = require "flurry", require "more", require "skyfall"
+local storm, warden = require "storm", require "warden"
+local LIGHT = "Abilities\\Spells\\Human\\Resurrect\\ResurrectCaster.mdl"
 local A, B = Player(0), Player(1)
 
 local function R(low: number, high: number): number return GetRandomReal(low, high) end
@@ -27,14 +28,15 @@ local function soldiers(what: string, owner: player, x: number, toward: number):
 end
 
 local function wanderer(i: number): ()
-  local even = i % 2 == 0
-  local u = spawn(if even then "hpea" else "opeo", if even then A else B, at(R(-900, 900), R(700, 1100)))
+  local what, owner = "hpea", A
+  if i % 2 == 0 then what, owner = "opeo", B end
+  local u = spawn(what, owner, at(R(-900, 900), R(700, 1100)))
   give(u, invulnerable, true)
   while true do
     local to = at(R(-900, 900), R(700, 1100))
     race(function() glide(u, to, R(0.3, 1.5), if i % 3 == 0 then 120 else nil) end,
       function() wait(R(0.2, 2)) end)
-    if GetRandomInt(1, 4) == 1 then more.flash("Abilities\\Spells\\Human\\Resurrect\\ResurrectCaster.mdl", u) end
+    if GetRandomInt(1, 4) == 1 then more.flash(LIGHT, u) end
     wait(R(0.02, 0.3))
   end
 end
@@ -150,7 +152,7 @@ for i, p in { A, B } do
     texture = "UI\\Widgets\\ToolTips\\Human\\human-tooltip-background.blp",
     x = 0.02, y = 0.08, wide = 0.2, high = 0.075, parts = {
       line(0.010, function() return `player {i} sees this` end),
-      line(0.025, function() return ("camera %.0f, clock %.1f"):format(GetCameraTargetPositionX(), os.clock()) end),
+      line(0.025, function() return `camera {GetCameraTargetPositionX()}, clock {os.clock()}` end),
       line(0.040, function() return GetPlayerState(p, PLAYER_STATE_RESOURCE_GOLD) .. " gold" end),
     },
   })

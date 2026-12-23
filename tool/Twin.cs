@@ -23,7 +23,11 @@ public sealed class Twin
         if (line.StartsWith("answer ")) Answers.Add(line[7..].Replace('\u0001', '\n'));
         else if (!line.StartsWith("state ")) return false;
         else if (!Second) _first.Add(line[6..].Split(';'));
-        else if (Differs == null && Looks < _first.Count) Compare(_first[Looks++], line[6..].Split(';'));
+        else if (Differs == null && Looks < _first.Count)
+        {
+            Compare(_first[Looks++], line[6..].Split(';'));
+        }
+
         return true;
     }
 
@@ -33,7 +37,8 @@ public sealed class Twin
         var told = new List<string> { $"the two games differ at {one[0]} s:" };
         for (var i = 0; i < Math.Max(one.Length, two.Length) && told.Count < 10; i++)
         {
-            var (a, b) = (one.ElementAtOrDefault(i) ?? "nothing", two.ElementAtOrDefault(i) ?? "nothing");
+            var a = one.ElementAtOrDefault(i) ?? "nothing";
+            var b = two.ElementAtOrDefault(i) ?? "nothing";
             if (a != b) told.Add($"  player 1's: {a}\n  player 2's: {b}");
         }
 

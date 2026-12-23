@@ -9,13 +9,17 @@ function answer({ define = [], set = [], drop = [], check = [] }) {
   for (const { module, text, names } of set) luau.setModule(module, text, 'module', names)
   for (const module of drop) luau.deleteModule(module)
   const found = check.length ? luau.checkModules(check) : []
-  return found.flatMap(f => f.result.diagnostics).filter(d => d.kind !== 'lint').map(d => ({
-    module: d.module, line: d.location.begin.line + 1, column: d.location.begin.column, message: d.message,
-  }))
+  return found.flatMap(f => f.result.diagnostics).filter(d => d.kind !== 'lint')
+    .map(({ module, message, location: { begin } }) =>
+      ({ module, line: begin.line + 1, column: begin.column, message }))
 }
 
 for await (const line of createInterface({ input: process.stdin })) {
   let said
-  try { said = { problems: answer(JSON.parse(line)) } } catch (e) { said = { error: String(e.message ?? e) } }
+  try {
+    said = { problems: answer(JSON.parse(line)) }
+  } catch (e) {
+    said = { error: String(e.message ?? e) }
+  }
   process.stdout.write(JSON.stringify(said) + '\n')
 }

@@ -14,7 +14,9 @@ scene("a panel follows the game, for the one who sees it", function()
       {
         x = 0.02, y = 0.02, wide = 0.2, high = 0.012,
         texture = "ReplaceableTextures\\TeamColor\\TeamColor06.blp",
-        sees = { { set = count, to = function() return 0.2 * GetWidgetLife(hero) / BlzGetUnitMaxHP(hero) end } },
+        sees = { { set = count, to = function()
+          return 0.2 * GetWidgetLife(hero) / BlzGetUnitMaxHP(hero)
+        end } },
       },
       { kind = "TEXT", x = 0.02, y = 0.04, wide = 0.2, high = 0.012, text = function()
         looks += 1
@@ -45,7 +47,8 @@ end)
 scene("a button plays a script for everyone", function()
   local clicks, who: player?, button: framehandle = 0, nil, nil :: any
   show(me, {
-    kind = "GLUETEXTBUTTON", from = "ScriptDialogButton", x = 0.3, y = 0.2, wide = 0.12, high = 0.03,
+    kind = "GLUETEXTBUTTON", from = "ScriptDialogButton",
+    x = 0.3, y = 0.2, wide = 0.12, high = 0.03,
     text = function() return "Clicked " .. clicks end,
     sees = { { set = function(f: framehandle) button = f end, to = 1 } },
     click = function(player)
@@ -72,14 +75,17 @@ scene("what only looks can't change the game", function()
   wait(0.15)
   local told = errors()
   check("each is an error", #told == 4, #told)
-  check("that names the function", table.concat(told):find("RemoveUnit changes the game") ~= nil, told[1])
+  local all = table.concat(told)
+  check("that names the function", all:find("RemoveUnit changes the game") ~= nil, all)
   check("the unit lives", alive(u))
 end)
 
 scene("what differs between computers is only read there", function()
-  for name, read in { clock = os.clock, camera = GetCameraTargetPositionX } :: {[string]: () -> number} do
+  local values: {[string]: () -> number} = { clock = os.clock, camera = GetCameraTargetPositionX }
+  for name, read in values do
     local ok, why = pcall(read)
-    check(name .. " is refused", not ok and tostring(why):find("differs from computer to computer") ~= nil, why)
+    local told = tostring(why):find("differs from computer to computer")
+    check(name .. " is refused", not ok and told ~= nil, why)
     local got = ask(me, function() return ("%.0f"):format(read()) end)
     check(name .. " can be asked for", tonumber(got) ~= nil, got)
   end

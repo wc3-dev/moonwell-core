@@ -1,6 +1,7 @@
 -- Plays in the tool, without the game: loads the map's files and gives the object data in them.
 -- The game's functions are there but do nothing.
-local mw, put = ...
+local mw = ...
+local put = (_G :: any).put -- the tool's
 mw.tell = function(text) put("tell", "", 0, text) end
 
 for _, object: any in ipairs(mw.fresh("code/").inner.objects) do

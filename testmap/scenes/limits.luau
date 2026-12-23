@@ -2,7 +2,8 @@ scene("pairs goes in a fixed order", function()
   local words, order = {} :: {[string]: number}, {} :: {string}
   for i, w in { "pear", "fig", "apple", "plum" } do words[w] = i end
   for w in words do table.insert(order, w) end
-  check("by the letters", table.concat(order, " ") == "apple fig pear plum", table.concat(order, " "))
+  local all = table.concat(order, " ")
+  check("by the letters", all == "apple fig pear plum", all)
   local mixed: {[any]: any}, keys = { [3] = 1, [1] = 1, b = 1, a = 1, [-2] = 1 }, {} :: {string}
   for k in mixed do table.insert(keys, tostring(k)) end
   check("numbers first", table.concat(keys, " ") == "-2 1 3 a b", table.concat(keys, " "))
@@ -21,7 +22,8 @@ end)
 
 scene("a mistake with a name of the game's says which", function()
   local ok, why = pcall(function() KillUnit((5 :: any) :: unit) end)
-  check("with its line", not ok and tostring(why):find("^scenes/limits.luau:%d+: .*KillUnit") ~= nil, why)
+  local told = tostring(why):find("^scenes/limits.luau:%d+: .*KillUnit")
+  check("with its line", not ok and told ~= nil, why)
   ok, why = pcall(function()
     local all: any = getmetatable("").__index
     all.nothing()

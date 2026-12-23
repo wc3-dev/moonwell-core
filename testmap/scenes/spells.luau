@@ -39,14 +39,16 @@ scene("a caster killed in the air leaves nothing behind", function()
   cast(hero, skyfall, at(600, 0))
   waitUntil(function() return GetUnitFlyHeight(hero) > 50 end, 0.02)
   KillUnit(hero)
-  check("he is put back on the ground at once", close(GetUnitFlyHeight(hero), 0), GetUnitFlyHeight(hero))
+  local up = GetUnitFlyHeight(hero)
+  check("he is put back on the ground at once", close(up, 0), up)
 end)
 
 scene("a spell with three ranks", function()
   local lost, mana, cool, tips = {}, {}, {}, {} :: {string}
   for rank = 1, 3 do
     local x = -900 + rank * 500
-    local hero, foe = spawn("Hpal", Player(0), at(x, -1300), 0), spawn("hmpr", Player(1), at(x, -900))
+    local hero = spawn("Hpal", Player(0), at(x, -1300), 0)
+    local foe = spawn("hmpr", Player(1), at(x, -900))
     give(foe, paused, true)
     BlzSetUnitMaxHP(foe, 1000)
     SetWidgetLife(foe, 1000)
@@ -65,7 +67,8 @@ scene("a spell with three ranks", function()
   end
   local twice = close(lost[3] / lost[1], 2, 0.05)
   check("each rank its damage", lost[1] < lost[2] and twice, table.concat(lost, " "))
-  local costs = close(mana[1], 50) and close(mana[2], 60) and close(mana[3], 70) -- he gets some back
+  -- he gets some back meanwhile
+  local costs = close(mana[1], 50) and close(mana[2], 60) and close(mana[3], 70)
   check("its mana", costs, table.concat(mana, " "))
   check("its cooldown", cool[1] == 6 and cool[2] == 5 and cool[3] == 4, table.concat(cool, " "))
   check("its text", tips[2] == "Leap to a point: 225 damage.", tips[2])

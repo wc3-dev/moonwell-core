@@ -3,7 +3,7 @@
 ---A number, or something on or off, of a unit, a player or anything else.
 ---With `read` and `write` it is one that the game keeps.
 export type Stat<O, T> = {
-  name: string, base: T, read: ((O) -> T)?, write: ((O, T) -> ...any)?,
+  name: string, base: T, read: ((O) -> T)?, write: ((O, T) -> ...any)?, [string]: never,
 }
 type Claim = { value: any, times: boolean }
 -- `base` is the game's own part, `wrote` what was written last, `seen` what it then read as

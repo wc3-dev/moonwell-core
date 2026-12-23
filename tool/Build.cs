@@ -21,31 +21,37 @@ public sealed class Build(Project project, Sources sources, Names names)
 
     private static readonly string[] Targets = ["none", "unit", "point"]; // the game counts them so
 
-    /// <summary>The unit types and the like that were found when the map was last written.</summary>
+    /// <summary>The unit types and the like of the map that was last written.</summary>
     public List<Thing> Things { get; private set; } = [];
 
     /// <summary>Finds the object data that the code defines now.</summary>
-    public List<Thing> Find()
-    {
-        const string load = "load(mw.files['tool/objects.luau'], '=tool/objects.luau')(mw, put)";
-        return Objects.Find("local " + Table([]) + Load("loops") + Load("boot"), load, names);
-    }
+    public List<Thing> Find() =>
+        Objects.Find($"local {Table([], false)}{Load("loops", "boot", "objects")}", names);
 
-    /// <summary>Writes the finished map, or one in development that is joined to the tool.</summary>
+    /// <summary>Writes the finished map, or one that is joined to the tool.</summary>
     public void Write(string file, Kind kind)
     {
         var finished = kind == Kind.Finished;
         Things = Find();
         var spells = Spells(finished);
-        var things = Things.Where(t => t.Kind != "spell").Concat(spells.Select(s => s.Ability)).ToList();
-        var files = Objects.Write(project.Map, things, names);
-        foreach (var (name, path) in Project.Files(project.Map)) files.TryAdd(name, File.ReadAllBytes(path));
-        foreach (var (name, path) in Project.Files(Path.Combine(project.Folder, "files"))) files[name] = File.ReadAllBytes(path);
-        var own = finished ? "" : Load("link") + Load("scenes") + Load("blanks") + Load("twin");
+        var things = Things.Where(t => t.Kind != "spell").Concat(spells.Select(s => s.Ability));
+        var files = Objects.Write(project.Map, things.ToList(), names);
+        foreach (var (name, path) in Project.Files(project.Map))
+        {
+            files.TryAdd(name, File.ReadAllBytes(path));
+        }
+
+        foreach (var (name, path) in Project.Files(Path.Combine(project.Folder, "files")))
+        {
+            files[name] = File.ReadAllBytes(path);
+        }
+
+        var own = Table(spells, finished);
         if (kind == Kind.Played) own += "mw.first = true\n";
-        own += Load("loops") + Load("boot");
+        if (!finished) own += Load("link", "scenes", "blanks", "twin");
+        own += Load("loops", "boot");
         files["war3map.lua"] = Encoding.UTF8.GetBytes(
-            $"{project.Script}\ndo -- from here on it is mw's\nlocal {Table(spells, finished)}{own}end\n");
+            $"{project.Script}\ndo -- from here on it is mw's\nlocal {own}end\n");
 
         var builder = new MpqArchiveBuilder();
         foreach (var (name, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
@@ -56,22 +62,36 @@ public sealed class Build(Project project, Sources sources, Names names)
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         builder.SaveTo(file, new MpqArchiveCreateOptions
         {
-            ListFileCreateMode = MpqFileCreateMode.Overwrite, AttributesCreateMode = MpqFileCreateMode.Prune, BlockSize = 3,
+            ListFileCreateMode = MpqFileCreateMode.Overwrite,
+            AttributesCreateMode = MpqFileCreateMode.Prune,
+            BlockSize = 3,
         });
     }
 
-    private static string Load(string name) => $"load(mw.files['tool/{name}.luau'], '=tool/{name}.luau')(mw)\n";
+    private static string Load(params string[] files) => string.Concat(
+        files.Select(f => $"load(mw.files['tool/{f}.luau'], '=tool/{f}.luau')(mw)\n"));
 
     // The table that the files in lua/ share: all code, and what the tool knows of the game.
-    private string Table(List<Spell> spells, bool finished = false)
+    private string Table(List<Spell> spells, bool finished)
     {
-        var text = new StringBuilder("mw = { files = {}, frames = {}, natives = {}, spells = {} }\n");
-        foreach (var kind in new[] { "changes", "own", "private" }) text.Append($"mw.natives.{kind} = '{names.Lists[kind]}'\n");
-        foreach (var s in spells) text.Append($"mw.spells.{s.Id} = {{ target = '{s.Target}', ranks = {s.Ranks}, order = '{s.Order}' }}\n");
+        var text = new StringBuilder();
+        text.Append("mw = { files = {}, frames = {}, natives = {}, spells = {} }\n");
+        foreach (var kind in new[] { "changes", "own", "private" })
+        {
+            text.Append($"mw.natives.{kind} = '{names.Lists[kind]}'\n");
+        }
+
+        foreach (var s in spells)
+        {
+            text.Append($"mw.spells['{s.Id}'] = {{ target = '{s.Target}', ranks = {s.Ranks}, ");
+            text.Append($"order = '{s.Order}' }}\n");
+        }
+
         foreach (var (file, lua) in sources.Lua)
         {
-            if (finished && (file.StartsWith("scenes/") || (file.StartsWith("tool/") && file is not ("tool/loops.luau" or "tool/boot.luau")))) continue;
-            text.Append($"mw.files['{file}'] = {Quote(lua)}\n");
+            var stays = file.StartsWith("core/") || file.StartsWith("code/")
+                || file is "tool/loops.luau" or "tool/boot.luau";
+            if (stays || !finished) text.Append($"mw.files['{file}'] = {Quote(lua)}\n");
         }
 
         return text.ToString();
@@ -87,25 +107,28 @@ public sealed class Build(Project project, Sources sources, Names names)
 
     private sealed record Spell(string Id, string Target, int Ranks, string Order, Thing Ability);
 
-    // A spell is a copy of Channel, which does nothing by itself. Two on one unit need an order each.
+    // A spell is a copy of Channel, which does nothing by itself, with an order of its own.
     private List<Spell> Spells(bool finished)
     {
         var spells = new List<Spell>();
         foreach (var target in Targets)
         {
-            var orders = new Queue<string>(names.Orders);
-            foreach (var thing in Things.Where(t => t.Kind == "spell" && t.Target == target).OrderBy(t => t.Id, StringComparer.Ordinal))
+            var those = Things.Where(t => t.Kind == "spell" && t.Target == target)
+                .OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
+            if (those.Count > names.Orders.Length)
             {
-                if (!orders.TryDequeue(out var order)) throw new Problem($"more than {names.Orders.Length} spells with the target \"{target}\"");
-                spells.Add(new Spell(thing.Id, target, thing.Ranks, order, Ability(thing, order)));
+                throw new Problem($"{those.Count} spells have the target \"{target}\", and the "
+                    + $"game has orders for {names.Orders.Length}");
             }
 
             for (var i = 0; i < Blanks && !finished; i++)
             {
-                if (!orders.TryDequeue(out var order)) break;
-                var blank = new Thing("spell", $"M{target[0]}0{i}", [("name", 0, "blank"), ("ranks", 0, BlankRanks), ("target", 0, target)]);
-                spells.Add(new Spell(blank.Id, target, BlankRanks, order, Ability(blank, order)));
+                those.Add(new Thing("spell", $"M{target[0]}0{i}",
+                    [("name", 0, "blank"), ("ranks", 0, BlankRanks), ("target", 0, target)]));
             }
+
+            spells.AddRange(those.Zip(names.Orders, (thing, order) =>
+                new Spell(thing.Id, target, thing.Ranks, order, Ability(thing, order))));
         }
 
         return spells;
@@ -113,20 +136,23 @@ public sealed class Build(Project project, Sources sources, Names names)
 
     private static Thing Ability(Thing spell, string order)
     {
+        var circle = spell.Target == "point" && spell.Values.Any(v => v.Name == "area");
         var values = new List<(string Name, int Rank, object Value)>
         {
-            ("from", 0, "ANcl"), ("name", 0, spell.Name), ("levels", 0, spell.Ranks), ("heroAbility", 0, false),
-            ("targetType", 0, Array.IndexOf(Targets, spell.Target)), ("baseOrderID_Ncl6", 0, order),
-            ("options", 0, spell.Target == "point" && spell.Values.Any(v => v.Name == "area") ? 3 : 1),
-            ("followThroughTime", 0, 0f), ("artDuration", 0, 0f), ("disableOtherAbilities", 0, false),
+            ("from", 0, "ANcl"), ("name", 0, spell.Name), ("levels", 0, spell.Ranks),
+            ("heroAbility", 0, false), ("baseOrderID_Ncl6", 0, order),
+            ("targetType", 0, Array.IndexOf(Targets, spell.Target)),
+            ("options", 0, circle ? 3 : 1), // it shows on the card, and its circle on the ground
+            ("followThroughTime", 0, 0f), ("artDuration", 0, 0f),
+            ("disableOtherAbilities", 0, false),
         };
-        void Each(string field, string name, object? otherwise)
+        void Each(string field, string name, object otherwise)
         {
-            var given = spell.Values.Where(v => v.Name == name).OrderBy(v => v.Rank).Select(v => v.Value).ToList();
+            var given = spell.Values.Where(v => v.Name == name).OrderBy(v => v.Rank).ToList();
             for (var rank = 1; rank <= spell.Ranks; rank++)
             {
-                var value = given.Count == 0 ? otherwise : given[Math.Min(rank, given.Count) - 1];
-                if (value != null) values.Add((field, rank, value));
+                var last = Math.Min(rank, given.Count) - 1;
+                values.Add((field, rank, last < 0 ? otherwise : given[last].Value));
             }
         }
 
@@ -140,13 +166,14 @@ public sealed class Build(Project project, Sources sources, Names names)
         {
             if (name == "icon") values.Add(("iconNormal", 0, Icon((string)value)));
             if (name == "hotkey") values.Add(("hotkeyNormal", 0, value));
-            if (name == "button") values.Add((rank == 1 ? "buttonPositionNormalX" : "buttonPositionNormalY", 0, value));
+            if (name == "button") values.Add(($"buttonPositionNormal{"XY"[rank - 1]}", 0, value));
         }
 
-        foreach (var given in spell.Values.Where(v => v.Name.StartsWith("fields.")).ToList())
+        foreach (var given in spell.Values.Where(v => v.Name.StartsWith("fields.")))
         {
             var name = given.Name["fields.".Length..];
-            values.RemoveAll(v => v.Name == name && (v.Rank == 0 || given.Rank == 0 || v.Rank == given.Rank));
+            values.RemoveAll(v => v.Name == name
+                && (v.Rank == 0 || given.Rank == 0 || v.Rank == given.Rank));
             values.Add((name, given.Rank, given.Value));
         }
 
@@ -154,6 +181,6 @@ public sealed class Build(Project project, Sources sources, Names names)
     }
 
     /// <summary>The path of an icon that is given by its name alone.</summary>
-    private static string Icon(string name) =>
-        name.IndexOfAny(['\\', '/', '.']) >= 0 ? name : $@"ReplaceableTextures\CommandButtons\{name}.blp";
+    private static string Icon(string name) => name.IndexOfAny(['\\', '/', '.']) >= 0 ? name
+        : $@"ReplaceableTextures\CommandButtons\{name}.blp";
 }

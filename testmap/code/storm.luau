@@ -19,7 +19,8 @@ local function meet(a: Storm): ()
     local touch = distance(a.image, b.image) < radius(a) + radius(b)
     if a ~= b and a.hero == b.hero and not b.into and touch then
       local stays, goes = a, b
-      if b.merges > a.merges or (b.merges == a.merges and b.born < a.born) then stays, goes = b, a end
+      local older = b.merges == a.merges and b.born < a.born
+      if older or b.merges > a.merges then stays, goes = b, a end
       if goes.coming == 0 then
         goes.into = stays
         stays.coming += 1

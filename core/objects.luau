@@ -8,6 +8,7 @@ export type Spell = {
   ranks: number?, range: Ranked?, area: Ranked?, mana: Ranked?, cooldown: Ranked?,
   fields: AbilityFields?, -- any other field of the ability, by its name in the World Editor
   code: number?, order: string?, -- set by the core: what the game knows the spell by
+  [string]: never,
 }
 
 inner.objects = {} -- the tool writes the map's object data from it

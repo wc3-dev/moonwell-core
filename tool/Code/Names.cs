@@ -22,9 +22,9 @@ public sealed record Field(string Kind, string Id, string Type, bool Levels, int
 }
 
 /// <summary>
-/// All names that code can use: the game's functions, the World Editor's fields and what the core's
-/// own files define. The core sees every function of the game. A map does not see those the core
-/// has taken over.
+/// All names that code can use: the game's functions, the World Editor's fields and what the
+/// core's own files define. The core sees every function of the game. A map does not see those the
+/// core has taken over.
 /// </summary>
 public sealed class Names
 {
@@ -33,19 +33,21 @@ public sealed class Names
 
     public Names(string folder)
     {
-        string Data(string name) => File.ReadAllText(Path.Combine(folder, "data", name)).Replace("\r", "");
-        _natives = Data("natives.d.luau") + Data("lua.d.luau"); // Luau's own math differs from Lua's
-        Lists = Data("natives.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(l => l.Split(' ', 2)).ToDictionary(l => l[0], l => l[1]);
+        string Data(string name) =>
+            File.ReadAllText(Path.Combine(folder, "data", name)).Replace("\r", "");
+        string[] Lines(string name) => Data(name).TrimEnd('\n').Split('\n');
+        _natives = Data("natives.d.luau") + Data("lua.d.luau"); // Luau's own math is not Lua's
+        Lists = Lines("natives.txt").Select(l => l.Split(' ', 2))
+            .ToDictionary(l => l[0], l => l[1]);
         _blizzard = [.. Lists["blizzard"].Split(' ')];
-        foreach (var line in Data("instead.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var line in Lines("instead.txt").Select(l => l.Split(':', 2)))
         {
-            var (use, names) = (line[..line.IndexOf(':')], line[(line.IndexOf(':') + 1)..]);
-            foreach (var name in names.Split(' ', StringSplitOptions.RemoveEmptyEntries)) Instead[name] = use;
+            var names = line[1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var name in names) Instead[name] = line[0];
         }
 
-        Orders = Data("orders.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Fields = Data("fields.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(' '))
+        Orders = Lines("orders.txt");
+        Fields = Lines("fields.txt").Select(l => l.Split(' '))
             .Select(f => new Field(f[0], f[1], f[2], f[3] == "1", int.Parse(f[4]), f[5]))
             .GroupBy(f => f.Kind).ToDictionary(g => g.Key, g => g.ToDictionary(f => f.Name));
         _types = string.Join('\n', Fields.Select(k => Type(k.Key, k.Value.Values)))
@@ -55,7 +57,7 @@ public sealed class Names
     /// <summary>The game's functions by what they do: changes, own, private and blizzard.</summary>
     public Dictionary<string, string> Lists { get; }
 
-    /// <summary>What to use instead of a name that maps don't have; nothing if there is no other.</summary>
+    /// <summary>What to use instead of a name that maps don't have, or nothing.</summary>
     public Dictionary<string, string> Instead { get; } = [];
 
     public Dictionary<string, Dictionary<string, Field>> Fields { get; }
@@ -63,7 +65,7 @@ public sealed class Names
     /// <summary>The types of the game's own functions.</summary>
     public string Natives => _natives;
 
-    /// <summary>Orders that a spell can be given by, the ones that the game itself uses least first.</summary>
+    /// <summary>The orders that spells can have, those that the game uses least first.</summary>
     public string[] Orders { get; }
 
     private static string FieldsOf(IEnumerable<Field> fields) =>
@@ -81,7 +83,8 @@ public sealed class Names
         new("core", $"{_natives}{_types}{Bare}{string.Join('\n', declares)}\n");
 
     // what only the core and the tool use
-    private const string Bare = "declare inner: any\ndeclare function load(...: any): (any, string?)\n";
+    private const string Bare =
+        "declare inner: any\ndeclare function load(...: any): (any, string?)\n";
 
     /// <summary>What a map can use, with what the World Editor's script calls its things.</summary>
     public Definition ForMap(IEnumerable<string> declares, string worldEditor)
@@ -93,58 +96,63 @@ public sealed class Names
             if (!Instead.ContainsKey(name)) text.Append(line).Append('\n');
         }
 
-        foreach (var name in Regex.Matches(worldEditor, @"^(gg_(\w+?)_\w+)\s*=", RegexOptions.Multiline)
-            .Select(m => (All: m.Groups[1].Value, Kind: m.Groups[2].Value)).Distinct())
+        var theirs = Regex.Matches(worldEditor, @"(?m)^gg_([a-z]+)_\w+(?=\s*=)");
+        foreach (var name in theirs.DistinctBy(m => m.Value))
         {
-            var type = name.Kind switch
+            var type = name.Groups[1].Value switch
             {
                 "rct" => "rect", "unit" => "unit", "item" => "item", "dest" => "destructable",
                 "snd" => "sound", "cam" => "camerasetup", _ => null,
             };
-            if (type != null) text.Append($"declare {name.All}: {type}\n");
+            if (type != null) text.Append($"declare {name.Value}: {type}\n");
         }
 
         return new Definition("map", text.AppendJoin('\n', declares).Append('\n').ToString());
     }
 
-    /// <summary>Says why a name is not there and what to use, or null if nothing is known of it.</summary>
+    /// <summary>Says why a name is not there and what to use, if that is known.</summary>
     public string? Missing(string name)
     {
         if (Instead.TryGetValue(name, out var use))
         {
-            return use == "" ? $"there is no {name} in the game's Lua" : $"{name} is not for maps: use {use}";
+            return use == "" ? $"there is no {name} in the game's Lua"
+                : $"{name} is not for maps: use {use}";
         }
 
-        return _blizzard.Contains(name) ? $"{name} is one of Blizzard.j's: use the game's own function" : null;
+        return !_blizzard.Contains(name) ? null
+            : $"{name} is one of Blizzard.j's: use the game's own function";
     }
 
     /// <summary>Whether a name of the core's makes object data.</summary>
-    public bool Makes(string name) => name == "spell" || (name.EndsWith("Type") && Fields.ContainsKey(name[..^4]));
+    public bool Makes(string name) =>
+        name == "spell" || (name.EndsWith("Type") && Fields.ContainsKey(name[..^4]));
 
     /// <summary>The name in a list that is most like a mistyped one, or null.</summary>
     public static string? Like(string name, IEnumerable<string> names)
     {
-        var most = 1 + name.Length / 5;
-        return names.Select(n => (Name: n, Far: Far(name.ToLowerInvariant(), n.ToLowerInvariant(), most)))
+        var (most, low) = (1 + name.Length / 5, name.ToLowerInvariant());
+        return names.Where(n => Math.Abs(n.Length - name.Length) <= most)
+            .Select(n => (Name: n, Far: Far(low, n.ToLowerInvariant())))
             .Where(n => n.Far <= most).OrderBy(n => n.Far).Select(n => n.Name).FirstOrDefault();
     }
 
-    // how many letters differ, or more than `most`
-    private static int Far(string a, string b, int most)
+    // how many letters are wrong, left out, too many or swapped
+    private static int Far(string a, string b)
     {
-        if (Math.Abs(a.Length - b.Length) > most) return most + 1;
-        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        var far = new int[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) far[i, 0] = i;
+        for (var j = 0; j <= b.Length; j++) far[0, j] = j;
         for (var i = 1; i <= a.Length; i++)
         {
-            var corner = row[0];
-            row[0] = i;
             for (var j = 1; j <= b.Length; j++)
             {
-                var step = Math.Min(Math.Min(row[j], row[j - 1]) + 1, corner + (a[i - 1] == b[j - 1] ? 0 : 1));
-                (corner, row[j]) = (row[j], step);
+                var wrong = far[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
+                far[i, j] = Math.Min(wrong, Math.Min(far[i - 1, j], far[i, j - 1]) + 1);
+                var swapped = i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1];
+                if (swapped) far[i, j] = Math.Min(far[i, j], far[i - 2, j - 2] + 1);
             }
         }
 
-        return row[^1];
+        return far[a.Length, b.Length];
     }
 }

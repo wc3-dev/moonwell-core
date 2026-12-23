@@ -154,7 +154,7 @@ function mw.start(): ()
   mw.beat = 0
   TimerStart(CreateTimer(), 0.05, true, function()
     mw.beat += 1
-    if mw.beat % 100 == 0 and #lines == 0 then mw.tell(".") end -- the tool sees that the game goes on
+    if mw.beat % 100 == 0 and #lines == 0 then mw.tell(".") end -- shows that the game goes on
     local ok, problem = pcall(read)
     if not ok then mw.tell("ERROR " .. tostring(problem)) end
     if mw.step then mw.step() end

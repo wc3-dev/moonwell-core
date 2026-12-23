@@ -15,7 +15,9 @@ end
 scene("died: on, wait and ends", function()
   local a, b = pair()
   local heard: {string}, ended = {}, false
-  died(a):on(function(d) table.insert(heard, if d.unit == a and d.killer == b then "a by b" else "?") end)
+  died(a):on(function(d)
+    table.insert(heard, if d.unit == a and d.killer == b then "a by b" else "?")
+  end)
   died(nil, b):on(function() table.insert(heard, "by b") end)
   died():on(function() table.insert(heard, "any") end)
   died(b):on(function() table.insert(heard, "b") end)
@@ -77,7 +79,8 @@ scene("an event of the map's own, told to one and by another", function()
 end)
 
 scene("an event of the game's that the core does not have", function()
-  local spot, region = own(Rect(-300, -1900, 0, -1600), RemoveRect), own(CreateRegion(), RemoveRegion)
+  local spot = own(Rect(-300, -1900, 0, -1600), RemoveRect)
+  local region = own(CreateRegion(), RemoveRegion)
   RegionAddRect(region, spot)
   local entered = event("entered", function(t) TriggerRegisterEnterRegion(t, region, nil) end,
     function() return GetTriggerUnit(), GetTriggerUnit() end)
@@ -134,7 +137,8 @@ scene("four features that know nothing of each other meet in one hit", function(
   more.everyHit = true
   atEnd(function() more.everyHit = false end)
   for n = 0, 23 do
-    local a, b = spawn("Hpal", Player(0), at(n * 60 - 700, 1500)), spawn("hfoo", Player(1), at(n * 60 - 700, 1700))
+    local x = n * 60 - 700
+    local a, b = spawn("Hpal", Player(0), at(x, 1500)), spawn("hfoo", Player(1), at(x, 1700))
     give(a, paused, true)
     give(b, paused, true)
     SetWidgetLife(a, 100)
@@ -154,7 +158,7 @@ scene("four features that know nothing of each other meet in one hit", function(
       k = k // i
     end
     blow(a, b, 40)
-    local how = ("target %.1f, attacker %.1f, shield %.1f"):format(GetWidgetLife(b), GetWidgetLife(a), left())
+    local how = `target {GetWidgetLife(b)}, attacker {GetWidgetLife(a)}, shield {left()}`
     if not seen[how] then kinds += 1 end
     seen[how] = true
   end
@@ -204,7 +208,7 @@ scene("a unit that is dead or removed counts as one that has died", function()
   end)
   RemoveUnit(c)
   local all = table.concat(log, ", ")
-  check("removed: who waits goes on, who ends with it ends, on hears nothing", all == "end, wait true", all)
+  check("who waits goes on, who ends with it ends, on hears nothing", all == "end, wait true", all)
   KillUnit(b)
   KillUnit(a)
   for _, u in ipairs { a, b, c } do died(u):wait() end -- one after the other, all dead by now

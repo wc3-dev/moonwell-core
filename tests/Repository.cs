@@ -1,0 +1,38 @@
+using System.Runtime.CompilerServices;
+using Mw.Code;
+
+namespace Mw.Tests;
+
+/// <summary>Where the files of the repository are.</summary>
+public static class Repository
+{
+    public static readonly string Folder = Above();
+
+    public static readonly Names Names = new(AppContext.BaseDirectory);
+
+    private static string Above([CallerFilePath] string here = "") =>
+        Path.GetDirectoryName(Path.GetDirectoryName(here))!;
+
+    /// <summary>The files of a kind below a folder, but not what is made or others wrote.</summary>
+    public static IEnumerable<(string Name, string Text)> Files(
+        string folder, params string[] kinds) =>
+        Project.Files(Path.Combine(Folder, folder))
+            .Where(f => kinds.Contains(Path.GetExtension(f.Name)))
+            .Where(f => !$"/{f.Name}".Contains("/bin/") && !$"/{f.Name}".Contains("/obj/"))
+            .Where(f => !f.Name.Contains("data/") && !f.Name.EndsWith("luau_analysis.js"))
+            .Select(f => ($"{folder}/{f.Name}", File.ReadAllText(f.Path).Replace("\r", "")));
+
+    /// <summary>A map in a folder of its own, with the core as it is here.</summary>
+    public static Project Map(params (string File, string Text)[] files)
+    {
+        var folder = Directory.CreateTempSubdirectory("mw-test-").FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "code"));
+        Directory.CreateDirectory(Path.Combine(folder, "scenes"));
+        var here = Path.GetRelativePath(folder, Folder).Replace('\\', '/');
+        File.WriteAllText(Path.Combine(folder, "mw.json"), $$"""
+            { "name": "Test", "core": "{{here}}/core", "map": "{{here}}/new/map.w3x" }
+            """);
+        foreach (var (file, text) in files) File.WriteAllText(Path.Combine(folder, file), text);
+        return new Project(folder);
+    }
+}

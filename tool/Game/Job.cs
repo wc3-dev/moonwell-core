@@ -9,8 +9,9 @@ namespace Mw.Game;
 /// </summary>
 public sealed unsafe partial class Job : IDisposable
 {
-    private const uint KillOnClose = 0x2000, Suspended = 4, EveryRight = 0x10000000, KeyDown = 0x100, KeyUp = 0x101;
-    private const uint StaysInPlace = 0x4016; // no move, no change of order, not made active, not waited for
+    private const uint KillOnClose = 0x2000, Suspended = 4, EveryRight = 0x10000000;
+    private const uint KeyDown = 0x100, KeyUp = 0x101;
+    private const uint SizeAlone = 0x4016; // not moved, raised, made active or waited for
 
     private readonly nint _job, _process, _desktop;
     private readonly int _id;
@@ -27,7 +28,9 @@ public sealed unsafe partial class Job : IDisposable
         fixed (char* command = $"\"{program}\" {arguments}\0".ToCharArray())
         {
             var start = new Startup { Size = sizeof(Startup), Desktop = hidden ? on : null };
-            if (!CreateProcessW(0, command, 0, 0, false, Suspended, 0, Path.GetDirectoryName(program)!, &start, out var made))
+            var folder = Path.GetDirectoryName(program)!;
+            Made made;
+            if (CreateProcessW(0, command, 0, 0, 0, Suspended, 0, folder, &start, &made) == 0)
             {
                 throw new Problem($"{program} does not start: {new Win32Exception().Message}");
             }
@@ -41,7 +44,7 @@ public sealed unsafe partial class Job : IDisposable
 
     public bool Ended => _ended || WaitForSingleObject(_process, 0) == 0;
 
-    /// <summary>Presses a key in the program's window, without the keyboard and wherever that window is.</summary>
+    /// <summary>Presses a key in the program's window, wherever that window is.</summary>
     public void Press(int key, int scan)
     {
         var down = (nint)(1 | ((scan & 0xFF) << 16) | (scan > 0xFF ? 1 << 24 : 0));
@@ -54,7 +57,7 @@ public sealed unsafe partial class Job : IDisposable
 
     public void Resize(int width, int height)
     {
-        foreach (var window in Windows()) SetWindowPos(window, 0, 0, 0, width, height, StaysInPlace);
+        foreach (var window in Windows()) SetWindowPos(window, 0, 0, 0, width, height, SizeAlone);
     }
 
     private List<nint> Windows()
@@ -63,8 +66,9 @@ public sealed unsafe partial class Job : IDisposable
         EnumDesktopWindows(_desktop, (window, _) =>
         {
             GetWindowThreadProcessId(window, out var owner);
-            if (owner == _id && IsWindowVisible(window) && GetWindow(window, 4) == 0) found.Add(window);
-            return true;
+            var main = owner == _id && IsWindowVisible(window) != 0 && GetWindow(window, 4) == 0;
+            if (main) found.Add(window);
+            return 1;
         }, 0);
         return found;
     }
@@ -104,7 +108,7 @@ public sealed unsafe partial class Job : IDisposable
         public fixed long Rest[15];
     }
 
-    private delegate bool Visitor(nint window, nint state);
+    private delegate int Visitor(nint window, nint state);
 
     [LibraryImport("kernel32")]
     private static partial nint CreateJobObjectW(nint security, nint name);
@@ -119,9 +123,8 @@ public sealed unsafe partial class Job : IDisposable
     private static partial int TerminateJobObject(nint job, uint code);
 
     [LibraryImport("kernel32", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CreateProcessW(nint program, char* command, nint a, nint b,
-        [MarshalAs(UnmanagedType.Bool)] bool inherit, uint flags, nint environment, string folder, Startup* start, out Made made);
+    private static partial int CreateProcessW(nint program, char* command, nint security, nint more,
+        int inherit, uint flags, nint environment, string folder, Startup* start, Made* made);
 
     [LibraryImport("kernel32")]
     private static partial int ResumeThread(nint thread);
@@ -133,20 +136,20 @@ public sealed unsafe partial class Job : IDisposable
     private static partial int CloseHandle(nint handle);
 
     [LibraryImport("user32", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial nint CreateDesktopW(string name, nint device, nint mode, uint flags, uint access, nint security);
+    private static partial nint CreateDesktopW(
+        string name, nint device, nint mode, uint flags, uint access, nint security);
 
     [LibraryImport("user32")]
     private static partial int CloseDesktop(nint desktop);
 
     [LibraryImport("user32")]
-    private static partial int EnumDesktopWindows(nint desktop, [MarshalAs(UnmanagedType.FunctionPtr)] Visitor visitor, nint state);
+    private static partial int EnumDesktopWindows(nint desktop, Visitor visitor, nint state);
 
     [LibraryImport("user32")]
     private static partial uint GetWindowThreadProcessId(nint window, out int process);
 
     [LibraryImport("user32")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool IsWindowVisible(nint window);
+    private static partial int IsWindowVisible(nint window);
 
     [LibraryImport("user32")]
     private static partial nint GetWindow(nint window, uint relation);
@@ -155,5 +158,6 @@ public sealed unsafe partial class Job : IDisposable
     private static partial int PostMessageW(nint window, uint message, nint key, nint value);
 
     [LibraryImport("user32")]
-    private static partial int SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    private static partial int SetWindowPos(
+        nint window, nint after, int x, int y, int width, int height, uint flags);
 }

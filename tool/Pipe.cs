@@ -5,10 +5,10 @@ using System.Text.Json;
 namespace Mw;
 
 /// <summary>What another terminal asks of the game that <c>mw play</c> holds open.</summary>
-public sealed class Request(string folder, string[] args, StreamWriter to)
+public sealed class Request(string folder, string[] asked, StreamWriter to)
 {
     public string Folder => folder;
-    public string[] Args => args;
+    public string[] Asked => asked;
     public ManualResetEventSlim Done { get; } = new();
 
     public void Say(string line)
@@ -31,13 +31,14 @@ public sealed class Request(string folder, string[] args, StreamWriter to)
     }
 }
 
-/// <summary>Joins the terminals: one holds the open game, and the others ask it for things.</summary>
+/// <summary>Joins the terminals: one holds the open game, the others ask it for things.</summary>
 public static class Pipe
 {
-    public const string Well = "\u0004 well", Wrong = "\u0004 wrong"; // the last line of an answer
+    // the last line of an answer
+    public const string Well = "\u0004 well", Wrong = "\u0004 wrong";
     private const string Name = "mw";
 
-    private sealed record Message(string Folder, string[] Args);
+    private sealed record Message(string Folder, string[] Asked);
 
     /// <summary>Takes requests from now on.</summary>
     public static ConcurrentQueue<Request> Serve()
@@ -52,9 +53,10 @@ public static class Pipe
                     using var pipe = new NamedPipeServerStream(Name, PipeDirection.InOut, 1);
                     pipe.WaitForConnection();
                     using var reader = new StreamReader(pipe, leaveOpen: true);
-                    var asked = JsonSerializer.Deserialize<Message>(reader.ReadLine() ?? "null");
-                    if (asked == null) continue;
-                    var request = new Request(asked.Folder, asked.Args, new StreamWriter(pipe, leaveOpen: true));
+                    var message = JsonSerializer.Deserialize<Message>(reader.ReadLine() ?? "null");
+                    if (message == null) continue;
+                    var to = new StreamWriter(pipe, leaveOpen: true);
+                    var request = new Request(message.Folder, message.Asked, to);
                     requests.Enqueue(request);
                     request.Done.Wait();
                     pipe.WaitForPipeDrain();
@@ -71,8 +73,8 @@ public static class Pipe
     /// <summary>Whether a game is open that takes requests.</summary>
     public static bool Open => File.Exists(@"\\.\pipe\" + Name);
 
-    /// <summary>Asks the open game for something and tells its answer. Says whether that went well.</summary>
-    public static bool Ask(string folder, string[] args, Action<string> say)
+    /// <summary>Asks the open game for something. Says whether that went well.</summary>
+    public static bool Ask(string folder, string[] asked, Action<string> say)
     {
         using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.InOut);
         try
@@ -85,7 +87,7 @@ public static class Pipe
         }
 
         var writer = new StreamWriter(pipe) { AutoFlush = true };
-        writer.WriteLine(JsonSerializer.Serialize(new Message(folder, args)));
+        writer.WriteLine(JsonSerializer.Serialize(new Message(folder, asked)));
         var reader = new StreamReader(pipe);
         while (reader.ReadLine() is { } line)
         {
@@ -93,6 +95,6 @@ public static class Pipe
             say(line);
         }
 
-        return args[0] == "stop";
+        return asked[0] == "stop";
     }
 }

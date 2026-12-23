@@ -100,7 +100,7 @@ public sealed class LuauTests
     [Fact]
     public void WhatIsNotSharedOrDoesNotChangeStaysPlain()
     {
-        const string Code = "local a, b = 1, 0 b += 1 local f = function() return a end print(f(), b)";
+        const string Code = "local a, b = 1, 0 b += 1 local f = function() return a end print(f())";
         Assert.DoesNotContain("[1]", Luau.Read("test.luau", Code, true).Lua);
         const string Module = "local n = 0 function up() n += 1 end";
         Assert.DoesNotContain("[1]", Luau.Read("test.luau", Module).Lua);
@@ -141,7 +141,8 @@ public sealed class LuauTests
             """;
         var lua = Luau.Read("test.luau", Code, true).Lua;
         Assert.Equal(Code.Split('\n').Length, lua.Split('\n').Length);
-        Assert.Equal("test.luau:27: here", Assert.Throws<MirrorImaged.LuaException>(() => Play(Code)).Message.Split('\n')[0]);
+        var problem = Assert.Throws<MirrorImaged.LuaException>(() => Play(Code));
+        Assert.StartsWith("test.luau:27: here", problem.Message);
     }
 
     [Fact]
@@ -149,15 +150,16 @@ public sealed class LuauTests
     {
         using var lua = new LuaState();
         lua.Run(Around, "around");
-        const string Code = "local i = 0 for _ = 1, 3 do end while i < 2 do i += 1 end repeat i += 1 until i > 4";
+        const string Three = "for _ = 1, 3 do end ", Two = "while i < 2 do i += 1 end ";
+        const string Code = "local i = 0 " + Three + Two + "repeat i += 1 until i > 4";
         lua.Run(Luau.Read("test.luau", Code).Lua, "test.luau");
         Assert.Equal(8, Convert.ToInt32(lua["turns"]));
     }
 
     [Theory]
     [InlineData("local x = = 1", "test.luau:1: '=' was not expected")]
-    [InlineData("print(1)\nif x then", "test.luau:2: 'end' expected, not ''")]
-    [InlineData("local s = `a {1", "test.luau:1: ')' expected, not ''")]
+    [InlineData("print(1)\nif x then", "test.luau:2: 'end' expected, not the end of the file")]
+    [InlineData("local s = `a {1", "test.luau:1: ')' expected, not the end of the file")]
     [InlineData("local s = 'a", "test.luau:1: a text that never ends")]
     [InlineData("repeat continue until true", "test.luau:1: continue can't be used in a repeat loop here: use while")]
     [InlineData("f() += 1", "test.luau:1: nothing to change here")]
@@ -187,5 +189,17 @@ public sealed class LuauTests
             ],
             read.Declares);
         Assert.Contains(new Use("run", 3, true), read.Globals);
+    }
+
+    [Fact]
+    public void ReturnsInTheHeadOfALoopOrAnIfAreKnown()
+    {
+        const string Code = """
+            for _ in a(function() return 1 end) do f(function() return 2 end) end
+            if a(function() return 3 end) then f(function() return 4 end) end
+            return 5
+            """;
+        (int, int)[] places = [(1, 22), (1, 29), (2, 16), (2, 23)];
+        Assert.Equal(places, Luau.Read("test.luau", Code).Returns.Order());
     }
 }

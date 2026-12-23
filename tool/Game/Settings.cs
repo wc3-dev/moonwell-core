@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Mw.Game;
 
@@ -10,11 +12,12 @@ namespace Mw.Game;
 public sealed class Settings : IDisposable
 {
     private static readonly string Mine =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Moonwell");
+        Path.Combine(Paths.Of(Environment.SpecialFolder.LocalApplicationData), "Moonwell");
 
     private readonly FileStream _lock;
     private readonly FileInfo _file = new(Path.Combine(Paths.Documents, "War3Preferences.txt"));
-    private readonly string _mark = Path.Combine(Mine, "mw.settings"); // there while the file can't be written
+    private readonly string _mark = Path.Combine(Mine, "mw.settings"); // while it can't be written
+    private readonly PosixSignalRegistration _closed;
 
     public Settings(Action<string> say)
     {
@@ -27,7 +30,7 @@ public sealed class Settings : IDisposable
             FileStream? held = null;
             try
             {
-                held = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+                held = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
                 if (Process.GetProcessesByName("Warcraft III").Length == 0)
                 {
                     _lock = held;
@@ -40,15 +43,18 @@ public sealed class Settings : IDisposable
             }
 
             held?.Dispose();
-            if (waited.Elapsed.TotalMinutes > 30) throw new Problem($"{who} is still open: close it first");
+            if (waited.Elapsed.TotalMinutes > 30) throw new Problem($"{who} is still open");
             if (!told) say($"waiting for {who} to close");
             told = true;
         }
 
         _lock.SetLength(0);
-        _lock.Write(System.Text.Encoding.UTF8.GetBytes($"mw\nprocess {Environment.ProcessId}\nsince {DateTime.UtcNow:O}\n"));
+        var (process, now) = (Environment.ProcessId, DateTime.UtcNow);
+        _lock.Write(Encoding.UTF8.GetBytes($"mw\nprocess {process}\nsince {now:O}\n"));
         _lock.Flush();
-        if (File.Exists(_mark)) Free(); // the tool was ended the hard way
+        // when the terminal's window is closed there is no time for more than this
+        _closed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Free());
+        Free(); // in case that the tool was ended the hard way
         if (!_file.Exists || _file.IsReadOnly) return;
         File.WriteAllText(_mark, _file.FullName);
         _file.IsReadOnly = true;
@@ -56,6 +62,7 @@ public sealed class Settings : IDisposable
 
     private void Free()
     {
+        if (!File.Exists(_mark)) return;
         _file.Refresh();
         if (_file.Exists) _file.IsReadOnly = false;
         File.Delete(_mark);
@@ -63,7 +70,8 @@ public sealed class Settings : IDisposable
 
     public void Dispose()
     {
-        if (File.Exists(_mark)) Free();
+        Free();
+        _closed.Dispose();
         _lock.Dispose();
     }
 }
@@ -72,17 +80,19 @@ public sealed class Settings : IDisposable
 public static class Paths
 {
     public static readonly string Documents =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Warcraft III");
+        Path.Combine(Of(Environment.SpecialFolder.MyDocuments), "Warcraft III");
 
-    /// <summary>The game's folder: as the variable WARCRAFT3 says, or where it is usually.</summary>
+    public static string Of(Environment.SpecialFolder folder) => Environment.GetFolderPath(folder);
+
+    /// <summary>The game's folder: what the variable WARCRAFT3 says, or the usual one.</summary>
     public static string Game
     {
         get
         {
             var folder = Environment.GetEnvironmentVariable("WARCRAFT3")
-                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Warcraft III");
-            return File.Exists(Path.Combine(folder, ".build.info")) ? folder
-                : throw new Problem($"there is no Warcraft III in {folder}: set the variable WARCRAFT3 to its folder");
+                ?? Path.Combine(Of(Environment.SpecialFolder.ProgramFilesX86), "Warcraft III");
+            return File.Exists(Path.Combine(folder, ".build.info")) ? folder : throw new Problem(
+                $"there is no Warcraft III in {folder}: set the variable WARCRAFT3 to its folder");
         }
     }
 }

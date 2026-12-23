@@ -5,10 +5,8 @@ return spell {
   cast = function(c)
     give(c.caster, paused, true)
     glide(c.caster, c.point, 0.5, 110)
-    for _, foe in near(c.point, 250) do
-      if foe ~= c.caster then
-        UnitDamageTarget(c.caster, foe, 100, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, nil)
-      end
+    for _, u in near(c.point, 250, function(u) return u ~= c.caster end) do
+      UnitDamageTarget(c.caster, u, 100, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, nil)
     end
   end,
 }

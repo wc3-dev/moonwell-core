@@ -1,0 +1,110 @@
+using System.Text;
+using Mw.Code;
+using War3Net.IO.Mpq;
+using Xunit;
+
+namespace Mw.Tests;
+
+/// <summary>What the tool writes into a map.</summary>
+public sealed class BuildTests
+{
+    private const string Bear = """
+        return unitType { id = "n000", from = "nbld", name = "Bear", hitPointsMaximumBase = 900 }
+        """;
+
+    private const string Fire = """
+        return spell { id = "A000", name = "Fire", target = "point", ranks = 2, mana = { 10, 20 },
+          cast = function() end }
+        """;
+
+    // Writes a map with these files, and gives those that are in it.
+    private static Dictionary<string, byte[]> Write(
+        Kind kind, params (string File, string Text)[] files)
+    {
+        var project = Repository.Map([("code/main.luau", "print(1)"), .. files]);
+        using var sources = new Sources(project, Repository.Names);
+        try
+        {
+            sources.Look();
+            Assert.Empty(sources.Problems());
+            var file = Path.Combine(project.Folder, "map.w3x");
+            new Build(project, sources, Repository.Names).Write(file, kind);
+            using var map = MpqArchive.Open(file);
+            return new[] { "war3map.lua", "war3map.w3u", "war3map.w3a", "war3map.w3i" }
+                .Where(map.FileExists).ToDictionary(n => n, n =>
+                {
+                    using var stream = map.OpenFile(n);
+                    var bytes = new MemoryStream();
+                    stream.CopyTo(bytes);
+                    return bytes.ToArray();
+                });
+        }
+        finally
+        {
+            Directory.Delete(project.Folder, true);
+        }
+    }
+
+    private static string Text(byte[] bytes) => Encoding.Latin1.GetString(bytes);
+
+    [Fact]
+    public void AFinishedMapHasTheCodeAndNothingOfTheTool()
+    {
+        var scene = ("scenes/a.luau", "scene('a', function() end)");
+        var (bear, fire) = (("code/bear.luau", Bear), ("code/fire.luau", Fire));
+        var lua = Text(Write(Kind.Finished, bear, fire, scene)["war3map.lua"]);
+        Assert.Contains("mw.files['code/bear.luau']", lua);
+        Assert.DoesNotContain("scenes/a.luau", lua);
+        Assert.DoesNotContain("tool/link.luau", lua);
+        Assert.DoesNotContain("Mn00", lua);
+        var worked = Text(Write(Kind.Played, scene)["war3map.lua"]);
+        Assert.Contains("mw.files['scenes/a.luau']", worked);
+        Assert.Contains("tool/link.luau", worked);
+        Assert.Contains("Mn00", worked);
+    }
+
+    [Fact]
+    public void ObjectDataIsWritten()
+    {
+        var map = Write(Kind.Finished, ("code/bear.luau", Bear), ("code/fire.luau", Fire));
+        // the format 3, nothing of the game's changed, one new unit with one set of two changes
+        int[] head = [3, 0, 1];
+        var bytes = head.SelectMany(BitConverter.GetBytes)
+            .Concat(Encoding.Latin1.GetBytes("nbldn000"))
+            .Concat(new[] { 1, 0, 2 }.SelectMany(BitConverter.GetBytes))
+            .Concat(Encoding.Latin1.GetBytes("uhpm")).Concat(new byte[4])
+            .Concat(BitConverter.GetBytes(900)).Concat(new byte[4])
+            .Concat(Encoding.Latin1.GetBytes("unam")).Concat(BitConverter.GetBytes(3))
+            .Concat(Encoding.Latin1.GetBytes("Bear\0")).Concat(new byte[4]);
+        Assert.Equal(bytes, map["war3map.w3u"]);
+        Assert.Contains("ANclA000", Text(map["war3map.w3a"]));
+    }
+
+    [Theory]
+    [InlineData("return itemType { id = 'n000', from = 'ratc', name = 'Ring' }", "have the same id, n000")]
+    [InlineData("return itemType { id = 'n0', from = 'ratc' }", "\"n0\" is not a code of four letters and digits")]
+    [InlineData("return itemType { id = 'I000', from = 'ratc', level = 1.5 }", "level takes whole numbers, not 1.5")]
+    [InlineData("error('no') return 1", "code/other.luau:1: no")]
+    public void AMistakeInObjectDataIsTold(string code, string told)
+    {
+        var problem = Assert.Throws<Problem>(() =>
+            Write(Kind.Finished, ("code/bear.luau", Bear), ("code/other.luau", code)));
+        Assert.Contains(told, problem.Message);
+    }
+
+    [Fact]
+    public void ObjectsAreAddedBehindTheWorldEditors()
+    {
+        var first = new ObjectFile(null, true);
+        var mana = new Change("amcs", false, 1, 0, 5);
+        var range = new Change("aran", true, 1, 0, 2.5f);
+        Assert.True(first.Add("AHhb", "A000", [mana, range]));
+        var both = new ObjectFile(first.Bytes(), true);
+        Assert.False(both.Add("AHhb", "A000", []));
+        Assert.True(both.Add("AHhb", "A001", [new Change("atp1", false, 1, 0, "A text")]));
+        var bytes = both.Bytes();
+        Assert.Equal(first.Bytes()[12..], bytes[12..first.Bytes().Length]);
+        Assert.Equal(2, BitConverter.ToInt32(bytes, 8));
+        Assert.False(new ObjectFile(bytes, true).Add("AHhb", "A001", []));
+    }
+}

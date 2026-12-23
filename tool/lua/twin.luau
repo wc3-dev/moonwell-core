@@ -1,6 +1,6 @@
--- Plays the map as one of two different players, and tells the state of the game twice a second. The
--- tool plays it as the other one too and compares. In a network game both computers play the whole
--- map, and all that may differ is what each player sees.
+-- Plays the map as one of two different players, and tells the state of the game twice a second.
+-- The tool plays it as the other one too and compares. In a network game both computers play the
+-- whole map, and all that may differ is what each player sees.
 local mw = ...
 local BEGIN = 60 -- beats of 0.05 seconds since the map opened
 
@@ -13,16 +13,18 @@ local function another(): ()
   end
   all.GetLocalPlayer = function() return second end
   local junk: any = {}
+  for i = 1, 3000 + os.time() % 4001 do
+    junk[-i] = if i % 2 == 0 then { i } else ("x"):rep(i % 41) .. i
+  end
   TimerStart(CreateTimer(), 0.1, true, function()
     for i = 1, 40 + math.floor(os.clock() * 1000) % 60 do junk[i] = { i, ("junk"):rep(i), {} } end
   end)
-  for i = 1, 3000 + os.time() % 4001 do junk[-i] = if i % 2 == 0 then { i } else ("x"):rep(i % 41) .. i end
 end
 
 local function code(id: number): string return ("%s"):format(string.pack(">I4", id)) end
 
+---What the game is like now, in parts: the time, a few sums, and each unit and item.
 local function state(map: any): string
-  local parts = { ("%.1f"):format(map.core.now()) }
   local gold, scripts = 0, 0
   local function count(s: any): ()
     for _, part: any in ipairs(s.made) do
@@ -36,21 +38,29 @@ local function state(map: any): string
     gold += GetPlayerState(Player(i), PLAYER_STATE_RESOURCE_GOLD)
     gold += GetPlayerState(Player(i), PLAYER_STATE_RESOURCE_LUMBER)
   end
-  parts[2] = ("chance %d, %d scripts, gold and lumber %d"):format(
-    GetRandomInt(0, 1000000000), scripts, gold)
+  local chance = GetRandomInt(0, 1000000000)
+  local parts = {
+    ("%.1f"):format(map.core.now()),
+    `chance {chance}, {scripts} scripts, gold and lumber {gold}`,
+  }
+
   local all, everywhere = CreateGroup(), GetWorldBounds()
   for i = 0, 27 do
     GroupEnumUnitsOfPlayer(all, Player(i), nil)
     for at = 0, BlzGroupGetSize(all) - 1 do
       local u = BlzGroupUnitAt(all, at)
-      parts[#parts + 1] = ("%s of player %d at %.9g, %.9g, life %.9g, mana %.9g, facing %.9g, order %d, speed %.9g")
-        :format(code(GetUnitTypeId(u)), i + 1, GetUnitX(u), GetUnitY(u), GetWidgetLife(u),
-          GetUnitState(u, UNIT_STATE_MANA), GetUnitFacing(u), GetUnitCurrentOrder(u), GetUnitMoveSpeed(u))
+      local where = ("at %.9g, %.9g, facing %.9g"):format(
+        GetUnitX(u), GetUnitY(u), GetUnitFacing(u))
+      local has = ("life %.9g, mana %.9g, speed %.9g"):format(
+        GetWidgetLife(u), GetUnitState(u, UNIT_STATE_MANA), GetUnitMoveSpeed(u))
+      parts[#parts + 1] =
+        `{code(GetUnitTypeId(u))} of player {i + 1} {where}, {has}, order {GetUnitCurrentOrder(u)}`
     end
   end
   EnumItemsInRect(everywhere, nil, function()
     local i = GetEnumItem()
-    parts[#parts + 1] = ("item %s at %.9g, %.9g"):format(code(GetItemTypeId(i)), GetItemX(i), GetItemY(i))
+    local where = ("at %.9g, %.9g"):format(GetItemX(i), GetItemY(i))
+    parts[#parts + 1] = `item {code(GetItemTypeId(i))} {where}`
   end)
   DestroyGroup(all)
   RemoveRect(everywhere)

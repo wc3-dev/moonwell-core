@@ -16,7 +16,8 @@ public sealed partial class Link
     public Link()
     {
         Directory.CreateDirectory(_folder);
-        foreach (var file in Directory.GetFiles(_folder).Where(f => Ours().IsMatch(Path.GetFileName(f)))) File.Delete(file);
+        var ours = Directory.GetFiles(_folder).Where(f => Ours().IsMatch(Path.GetFileName(f)));
+        foreach (var file in ours) File.Delete(file);
     }
 
     [GeneratedRegex(@"^((in|out)-\d+|loaded)\.(txt|new)$")]
@@ -25,12 +26,13 @@ public sealed partial class Link
     /// <summary>When the map last said anything.</summary>
     public Stopwatch Silent { get; } = Stopwatch.StartNew();
 
-    /// <summary>Plays Lua in the map's side of the link, with the number of this question put in for ID.</summary>
+    /// <summary>Plays Lua in the map: <c>$ID</c> in it is this question's number.</summary>
     public int Ask(string lua)
     {
         var id = ++_asked;
         var text = $"{id}|local mw = ... {lua.Replace("$ID", id.ToString())}";
-        text = text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", "\\n");
+        text = text.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        text = text.Replace("\r", "").Replace("\n", "\\n");
         var file = Path.Combine(_folder, $"in-{id}");
         File.WriteAllText(file + ".new", $"""
             function PreloadFiles takes nothing returns nothing
@@ -50,7 +52,7 @@ public sealed partial class Link
     public List<string> Hear()
     {
         var lines = new List<string>();
-        if (Read("loaded") is { } number) (_asked, _heard) = (int.Parse(number) - 1, int.Parse(number));
+        if (int.TryParse(Read("loaded"), out var number)) (_asked, _heard) = (number - 1, number);
         for (; ; _heard++)
         {
             if (Read($"out-{_heard}") is not { } text) return lines;
@@ -59,7 +61,7 @@ public sealed partial class Link
         }
     }
 
-    // What the map has written, once. Its text lies in pieces between `call Preload( "")` and `//" )`.
+    // What the map has written, once. It lies in pieces between `call Preload( "")` and `//" )`.
     private string? Read(string name)
     {
         var path = Path.Combine(_folder, name + ".txt");
@@ -85,7 +87,8 @@ public sealed partial class Link
             else if (ours) text.Append(line);
         }
 
-        var whole = Regex.Replace(text.Replace("\\\\", "\\").ToString(), "~(.)", m => m.Groups[1].Value == "n" ? "\n" : "~");
+        text.Replace("\\\\", "\\");
+        var whole = Regex.Replace(text.ToString(), "~(.)", m => m.Value == "~n" ? "\n" : "~");
         return Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(whole));
     }
 }

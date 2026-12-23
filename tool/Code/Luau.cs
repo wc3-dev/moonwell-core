@@ -2,21 +2,25 @@ using System.Text;
 
 namespace Mw.Code;
 
-/// <summary>What was read from one file: its Lua, and what a check or the core wants to know.</summary>
-public sealed record LuaFile(string Lua, IReadOnlyList<Use> Globals, IReadOnlyList<string> Declares);
+/// <summary>
+/// What was read from a file: its Lua, the names it uses, what a file of the core defines, and the
+/// places of the returns that the checker gets wrong.
+/// </summary>
+public sealed record LuaFile(
+    string Lua, List<Use> Globals, List<string> Declares, HashSet<(int Line, int Column)> Returns);
 
 /// <summary>A name that no local stands for, and whether the file sets it.</summary>
 public readonly record struct Use(string Name, int Line, bool Written);
 
 /// <summary>
-/// Turns Luau into the Lua that the game runs, in one pass that writes as it reads. Every line stays
-/// where it was. The types go, and so do the forms that Lua 5.3 lacks: <c>+=</c>, <c>continue</c>,
-/// <c>if a then b else c</c> as a value, and a loop straight over a table.
+/// Turns Luau into the Lua that the game runs, in one pass that writes as it reads. Every line
+/// stays where it was. The types go, and so do the forms that Lua 5.3 lacks: <c>+=</c>,
+/// <c>continue</c>, <c>if a then b else c</c> as a value, and a loop straight over a table.
 /// <para>
-/// Two things are added to a map's files. A loop calls <c>LOOP()</c> on each turn, which stops one that never waits.
-/// And a local that a script shares with a function in it, and that changes, is kept in a small
-/// table: the game saves each function with a copy of its own of such a local, so that a loaded game
-/// would go on with two.
+/// Two things are added to a map's files. A loop calls <c>LOOP()</c> on each turn, which stops one
+/// that never waits. And a local that a script shares with a function in it, and that changes, is
+/// kept in a small table: the game saves each function with a copy of its own of such a local, so
+/// that a loaded game would go on with two.
 /// </para>
 /// </summary>
 public sealed class Luau
@@ -44,18 +48,23 @@ public sealed class Luau
     private readonly string _file;
     private readonly List<Token> _tokens;
     private readonly string _source;
-    private readonly HashSet<int> _boxes; // the locals to keep in a table, by the token that declares them
-    private readonly HashSet<int> _wide = []; // the value-ifs that need a function, by their token
+    private readonly HashSet<int> _boxes; // the locals to keep in a table, by their tokens
+    private readonly HashSet<int> _wide; // the ifs as a value that need a function, by theirs
     private readonly List<Local> _locals = [];
     private readonly List<Use> _globals = [];
     private readonly List<string> _declares = [];
+    private readonly HashSet<(int Line, int Column)> _returns = [];
     private readonly StringBuilder _out = new();
     private Scope _scope;
     private readonly bool _bare;
+    private readonly Stack<(int Label, bool Used)> _loops = new();
+    private bool _head; // in the condition of an `if` or the list of a `for`
     private int _at, _labels;
     private (int From, int To) _cast; // the tokens of the last type after `::`
 
-    private Luau(string file, string source, List<Token> tokens, bool script, HashSet<int> boxes, HashSet<int> wide)
+    private Luau(
+        string file, string source, List<Token> tokens, bool script, HashSet<int> boxes,
+        HashSet<int> wide)
     {
         (_file, _source, _tokens, _boxes, _wide) = (file, source, tokens, boxes, wide);
         _bare = file.StartsWith("core/") || file.StartsWith("tool/"); // these know what they do
@@ -72,10 +81,13 @@ public sealed class Luau
         var wide = new HashSet<int>();
         var first = new Luau(file, source, tokens, script, [], wide);
         first.All();
-        var boxes = first._locals.Where(l => l is { Shared: true, Changes: true, Owner.Module: false });
-        var second = new Luau(file, source, tokens, script, boxes.Select(l => l.Declared).ToHashSet(), wide);
+        var boxes = first._locals
+            .Where(l => l is { Shared: true, Changes: true, Owner.Module: false })
+            .Select(l => l.Declared).ToHashSet();
+        var second = new Luau(file, source, tokens, script, boxes, wide);
         second.All();
-        return new LuaFile(second._out.ToString(), second._globals, second._declares);
+        return new LuaFile(
+            second._out.ToString(), second._globals, second._declares, second._returns);
     }
 
     private Token Now => _tokens[_at];
@@ -83,7 +95,17 @@ public sealed class Luau
 
     private bool Is(string text) => Now.Kind is Kind.Sign or Kind.Keyword && Now.Text == text;
 
+    // whether a block ends here
+    private bool Ends => Now.Kind == Kind.End
+        || (Now.Kind == Kind.Keyword && Now.Text is "end" or "else" or "elseif" or "until");
+
+    // += and the like
+    private static bool Changes(Token token) => token.Kind == Kind.Sign
+        && token.Text is [_, .., '='] and not ("==" or "~=" or "<=" or ">=");
+
     private CodeError Wrong(string message) => new(_file, Now.Line, message);
+
+    private string Here => Now.Kind == Kind.End ? "the end of the file" : $"'{Now.Text}'";
 
     private void Write(string text) => _out.Append(text);
 
@@ -101,7 +123,7 @@ public sealed class Luau
 
     private void Expect(string text)
     {
-        if (!Is(text)) throw Wrong($"'{text}' expected, not '{Now.Text}'");
+        if (!Is(text)) throw Wrong($"'{text}' expected, not {Here}");
         Take();
     }
 
@@ -122,7 +144,7 @@ public sealed class Luau
     private void All()
     {
         Block();
-        if (Now.Kind != Kind.End) throw Wrong($"'{Now.Text}' was not expected");
+        if (Now.Kind != Kind.End) throw Wrong($"{Here} was not expected");
         _out.Append(Now.Before);
     }
 
@@ -163,7 +185,7 @@ public sealed class Luau
 
     private void Block()
     {
-        while (Now.Kind != Kind.End && !Is("end") && !Is("else") && !Is("elseif") && !Is("until"))
+        while (!Ends)
         {
             var last = Is("return");
             Statement();
@@ -206,12 +228,9 @@ public sealed class Luau
                 Expect("end");
                 break;
             case "return":
+                if (_head) _returns.UnionWith([Place(Now), Place(Next)]);
                 Take();
-                if (!Is(";") && !Is("end") && !Is("else") && !Is("elseif") && !Is("until") && Now.Kind != Kind.End)
-                {
-                    Expressions();
-                }
-
+                if (!Ends && !Is(";")) Expressions();
                 break;
             case "break": Take(); break;
             case ";": Take(); break;
@@ -219,9 +238,23 @@ public sealed class Luau
         }
     }
 
-    private bool Continues() => Next.Text is "=" or "." or "[" or "(" or ":" or "," or "{" || Next.Kind == Kind.Text;
+    // The checker compares a return in a function that lies in such a head with the function
+    // around it, which is wrong.
+    private int Head(Func<int> read)
+    {
+        var before = _head;
+        _head = true;
+        var count = read();
+        _head = before;
+        return count;
+    }
 
-    private readonly Stack<(int Label, bool Used)> _loops = new();
+    private (int, int) Place(Token token) =>
+        (token.Line, token.At - (_source.LastIndexOf('\n', token.At) + 1));
+
+    // whether `continue` is a name here, and no order
+    private bool Continues() =>
+        Next.Text is "=" or "." or "[" or "(" or ":" or "," or "{" || Next.Kind == Kind.Text;
 
     private void Continue()
     {
@@ -275,7 +308,7 @@ public sealed class Luau
             Expect("in");
             var from = _out.Length;
             var direct = Now.Text is "ipairs" or "pairs";
-            if (Expressions() == 1 && !direct && !_bare)
+            if (Head(Expressions) == 1 && !direct && !_bare)
             {
                 var list = Tail(from);
                 Write($" ITER({list})");
@@ -292,17 +325,14 @@ public sealed class Luau
 
     private void If()
     {
-        Take();
-        Expression();
-        Expect("then");
-        Inside(Block);
-        while (Is("elseif"))
+        do
         {
             Take();
-            Expression();
+            Head(Expressions);
             Expect("then");
             Inside(Block);
         }
+        while (Is("elseif"));
 
         if (Accept("else")) Inside(Block);
         Expect("end");
@@ -334,7 +364,7 @@ public sealed class Luau
         do
         {
             names.Add((Now.Text, _at));
-            if (Now.Kind != Kind.Name) throw Wrong($"a name expected, not '{Now.Text}'");
+            if (Now.Kind != Kind.Name) throw Wrong($"a name expected, not {Here}");
             Take();
             Annotation();
         }
@@ -349,10 +379,10 @@ public sealed class Luau
         }
         else if (names.Count > 1)
         {
-            foreach (var (name, token) in names.Where(n => !_boxes.Contains(n.Token))) Declare(name, token);
-            var boxed = names.Where(n => _boxes.Contains(n.Token)).ToList();
-            if (boxed.Count > 0) Write(";");
-            boxed.ForEach(n => Box(n.Name, n.Token, false));
+            var kinds = names.ToLookup(n => _boxes.Contains(n.Token));
+            foreach (var (name, token) in kinds[false]) Declare(name, token);
+            if (kinds[true].Any()) Write(";");
+            foreach (var (name, token) in kinds[true]) Box(name, token, false);
         }
     }
 
@@ -398,7 +428,7 @@ public sealed class Luau
             while (!Is(")"))
             {
                 if (Now.Kind == Kind.Name) names.Add((Now.Text, _at));
-                else if (!Is("...")) throw Wrong($"a parameter expected, not '{Now.Text}'");
+                else if (!Is("...")) throw Wrong($"a parameter expected, not {Here}");
                 Take();
                 Annotation();
                 if (!Accept(",")) break;
@@ -422,32 +452,29 @@ public sealed class Luau
     {
         var (from, first, start) = (_out.Length, _at, _globals.Count);
         var kind = Suffixed(true, out var target);
-        if (Now.Kind == Kind.Sign && Now.Text is "+=" or "-=" or "*=" or "/=" or "//=" or "%=" or "^=" or "..=")
+        if (Changes(Now))
         {
             if (kind != Value.Path && target.Key == null) throw Wrong("nothing to change here");
             var sign = Now.Text[..^1];
             var place = Tail(from);
             var gap = place[..(place.Length - place.TrimStart().Length)];
             Drop();
-            if (kind == Value.Path)
+            var (before, after) = ($"{place} = {place.Replace("\n", "").Trim()}", ");");
+            if (kind != Value.Path) // what comes before the last part is worked out only once
             {
-                Write($"{place} = {gap.Replace("\n", "")}{Flat(place)} {sign} (");
-                Expression();
-                Write(");");
-            }
-            else // what comes before the last part is worked out only once
-            {
-                Write($"{gap}do local T_, K_ = {target.Owner!.TrimStart()}, {target.Key}; T_[K_] = T_[K_] {sign} (");
-                Expression();
-                Write(") end");
+                before = $"{gap}do local T_, K_ = {target.Owner!.TrimStart()}, {target.Key}; ";
+                (before, after) = (before + "T_[K_] = T_[K_]", ") end");
             }
 
+            Write($"{before} {sign} (");
+            Expression();
+            Write(after);
             return;
         }
 
         if (!Is("=") && !Is(","))
         {
-            if (kind != Value.Call) throw Wrong($"'{Now.Text}' was not expected");
+            if (kind != Value.Call) throw Wrong($"{Here} was not expected");
             return;
         }
 
@@ -455,14 +482,12 @@ public sealed class Luau
         Expect("=");
         _cast = default;
         Expressions();
-        var alone = _tokens[first + 1].Text == "=" && _globals.Count > start && _globals[start].Written;
-        if (_scope.Up == null && alone && _cast.To == _at && _cast.To > 0)
+        var named = _tokens[first + 1].Text == "=" && _globals.Count > start;
+        if (_scope.Up == null && named && _globals[start].Written && _cast.To == _at)
         {
             _declares.Add($"declare {_tokens[first].Text}: {Source(_cast.From, _cast.To)}");
         }
     }
-
-    private static string Flat(string place) => place.Replace("\n", "").Trim();
 
     // ---- values ----
 
@@ -491,7 +516,7 @@ public sealed class Luau
         _ => 0,
     };
 
-    private Value Expression(int least = 0)
+    private Value Expression(int least = 0) // `least`: weaker signs are left to the caller
     {
         Value value;
         if (Is("not") || Is("-") || Is("#"))
@@ -506,9 +531,9 @@ public sealed class Luau
             value = Simple();
         }
 
-        while (Now.Kind is Kind.Sign or Kind.Keyword && Strength(Now.Text) is var strength and > 0 && strength > least)
+        while (Now.Kind is Kind.Sign or Kind.Keyword && Strength(Now.Text) > least)
         {
-            var sign = Now.Text;
+            var (sign, strength) = (Now.Text, Strength(Now.Text));
             Take();
             Expression(sign is ".." or "^" ? strength - 1 : strength);
             value = strength >= 9 ? Value.True : Value.Any;
@@ -527,7 +552,7 @@ public sealed class Luau
         }
         else if (Is("nil") || Is("false") || Is("..."))
         {
-            if (Is("...") && _scope.Function.Value) throw Wrong("... can't be used here: put it in a local");
+            if (Is("...") && _scope.Function.Value) throw Wrong("... is not for here: use a local");
             Take();
             value = Value.Any;
         }
@@ -577,13 +602,13 @@ public sealed class Luau
             {
                 Write(function ? " if" : "");
                 Expression();
-                if (!Is("then")) throw Wrong($"'then' expected, not '{Now.Text}'");
+                if (!Is("then")) throw Wrong($"'then' expected, not {Here}");
                 Drop();
                 Write(function ? " then return (" : " and");
                 sure &= Expression() == Value.True;
                 Write(function ? ")" : " or");
                 if (Is("else")) break;
-                if (!Is("elseif")) throw Wrong($"'else' expected, not '{Now.Text}'");
+                if (!Is("elseif")) throw Wrong($"'else' expected, not {Here}");
                 Drop();
                 Write(function ? " end" : "");
             }
@@ -654,12 +679,12 @@ public sealed class Luau
         }
         else if (Now.Kind == Kind.Name)
         {
-            // a name that is set: the only word before `=`, `,` or a change such as `+=`
-            Name(target && Next.Kind == Kind.Sign && Next.Text is "=" or "," or "+=" or "-=" or "*=" or "/=" or "//=" or "%=" or "^=" or "..=" && target);
+            var set = Next.Kind == Kind.Sign && Next.Text is "=" or "," || Changes(Next);
+            Name(target && set);
         }
         else
         {
-            throw Wrong($"'{Now.Text}' was not expected");
+            throw Wrong($"{Here} was not expected");
         }
 
         while (true)
@@ -683,14 +708,9 @@ public sealed class Luau
                 Expect("]");
                 if (kind == Value.Call || !plain) kind = Value.Any;
             }
-            else if (Is("(") || Is("{") || Now.Kind == Kind.Text || (Is(":") && Next.Kind == Kind.Name))
+            else if (Is("(") || Is("{") || Is(":") || Now.Kind == Kind.Text)
             {
-                if (Is(":"))
-                {
-                    Take();
-                    Take();
-                }
-
+                if (Accept(":")) Take();
                 if (Is("{")) Table();
                 else if (Now.Kind == Kind.Text) Take();
                 else
@@ -727,7 +747,7 @@ public sealed class Luau
         Drop();
         Drop();
         if (Is("<")) SkipAngles();
-        if (!Is("=")) throw Wrong($"'=' expected, not '{Now.Text}'");
+        if (!Is("=")) throw Wrong($"'=' expected, not {Here}");
         Drop();
         SkipType();
         _declares.Add((exported ? "" : "export ") + Source(from, _at));
@@ -798,7 +818,7 @@ public sealed class Luau
             }
             else
             {
-                throw Wrong($"a type expected, not '{Now.Text}'");
+                throw Wrong($"a type expected, not {Here}");
             }
 
             while (Is("?")) Drop();

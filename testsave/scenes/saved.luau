@@ -51,7 +51,8 @@ scene("a saved game goes on where it was", function()
   -- a panel, which the game forgets as it saves
   local frame: framehandle, sets, clicks = nil :: any, 0, 0
   show(me, {
-    kind = "GLUETEXTBUTTON", from = "ScriptDialogButton", x = 0.3, y = 0.2, wide = 0.12, high = 0.03,
+    kind = "GLUETEXTBUTTON", from = "ScriptDialogButton",
+    x = 0.3, y = 0.2, wide = 0.12, high = 0.03,
     text = function() return `{ticks} ticks` end,
     sees = { { set = function(f: framehandle)
       frame = f
@@ -79,12 +80,14 @@ scene("a saved game goes on where it was", function()
   end
 
   wait(1)
-  local now = `{ticks - before.ticks}, {deep - before.deep}, {raced - before.raced}, {shared - before.shared}`
-  check("the scripts go on", ticks > before.ticks + 7 and deep > before.deep + 7 and raced > before.raced + 1, now)
-  check("what they share is still shared", shared > before.shared + 7, now)
+  check("a script goes on", ticks > before.ticks + 7, ticks - before.ticks)
+  check("one that waits deep down", deep > before.deep + 7, deep - before.deep)
+  check("one that races", raced > before.raced + 1, raced - before.raced)
+  check("what they share is still shared", shared > before.shared + 7, shared - before.shared)
   check("changes stay", math.abs(BlzGetUnitArmor(grunt) - plain - 5) < 0.05, BlzGetUnitArmor(grunt))
   local found = near(at(300, 0), 900)
-  check("units are still keys", #found == 2 and names[found[1]] ~= nil and names[GetOwningPlayer(hero)] == "me")
+  check("units are still keys", #found == 2 and names[found[1]] ~= nil)
+  check("and so are players", names[GetOwningPlayer(hero)] == "me")
   check("the panel is made again", sets == 2 and BlzFrameIsVisible(frame), sets)
   BlzFrameClick(frame)
   wait(0.3)

@@ -7,7 +7,9 @@ namespace Mw.Code;
 
 public sealed record Definition(string Names, string Text);
 
-public sealed record Module([property: JsonPropertyName("module")] string Name, string Text, string Names);
+/// <summary>A file by the name that `require` knows it by, and the names that it can use.</summary>
+public sealed record Module(
+    [property: JsonPropertyName("module")] string Name, string Text, string Names);
 
 public sealed record Found(string Module, int Line, int Column, string Message);
 
@@ -18,12 +20,12 @@ public sealed record Found(string Module, int Line, int Column, string Message);
 public sealed class Checker : IDisposable
 {
     private sealed record Question(
-        IEnumerable<Definition>? Define, IEnumerable<Module>? Set, IEnumerable<string>? Drop, IEnumerable<string>? Check);
+        IEnumerable<Definition> Define, IEnumerable<Module> Set, IEnumerable<string> Drop,
+        IEnumerable<string> Check);
 
     private sealed record Answer(List<Found>? Problems, string? Error);
 
-    private static readonly JsonSerializerOptions Json =
-        new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly Process _node;
 
@@ -40,20 +42,21 @@ public sealed class Checker : IDisposable
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            throw new InvalidOperationException("the type checker needs Node, from https://nodejs.org");
+            throw new Problem("the type checker needs Node, from https://nodejs.org");
         }
     }
 
-    /// <summary>Tells it the names that files can use, and the files that are new, and checks some.</summary>
+    /// <summary>Takes names, and files that are new or gone, and checks some files.</summary>
     public List<Found> Check(
-        IEnumerable<string> check, IEnumerable<Module>? set = null, IEnumerable<string>? drop = null,
+        IEnumerable<string> check, IEnumerable<Module> set, IEnumerable<string>? drop = null,
         IEnumerable<Definition>? define = null)
     {
-        _node.StandardInput.WriteLine(JsonSerializer.Serialize(new Question(define, set, drop, check), Json));
+        var question = new Question(define ?? [], set, drop ?? [], check);
+        _node.StandardInput.WriteLine(JsonSerializer.Serialize(question, Json));
         _node.StandardInput.Flush();
-        var line = _node.StandardOutput.ReadLine() ?? throw new InvalidOperationException("the type checker ended");
+        var line = _node.StandardOutput.ReadLine() ?? throw new Problem("the type checker ended");
         var answer = JsonSerializer.Deserialize<Answer>(line, Json)!;
-        return answer.Problems ?? throw new InvalidOperationException($"the type checker: {answer.Error}");
+        return answer.Problems ?? throw new Problem($"the type checker: {answer.Error}");
     }
 
     public void Dispose()
