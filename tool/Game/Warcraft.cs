@@ -77,8 +77,8 @@ public sealed class Warcraft : IDisposable
     /// <summary>Whether the game is gone, by itself or in a crash.</summary>
     public bool Ended => _job.Ended || Process.GetProcessesByName("BlizzardError").Length > 0;
 
-    // Removes what earlier games of the tool have saved. A save is good for the very map that it
-    // was made in, and where one is left the game writes the next under another name.
+    // Removes what the tool's games have saved. A save is good for the very map that it was made
+    // in, and where one is left the game writes the next under another name.
     private static void Forget()
     {
         var accounts = Path.Combine(Paths.Documents, "BattleNet");
@@ -147,6 +147,7 @@ public sealed class Warcraft : IDisposable
         try
         {
             Link.Clean();
+            Forget();
             File.Delete(Map);
         }
         catch (IOException)
