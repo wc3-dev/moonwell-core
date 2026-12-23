@@ -66,64 +66,34 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
         Assert.Empty(_map.Problems(("code/main.luau", "print(1)")));
     }
 
+    // Pieces of code, one a line, and below a wrong one what is to be told of it.
     [Theory]
-    [InlineData("KillUnt(u)", "there is no KillUnt: did you mean KillUnit?")]
-    [InlineData("CreateUnit(p, 1, 0, 0, 0)", "CreateUnit is not for maps: use spawn")]
-    [InlineData("GetLocalPlayer()", "GetLocalPlayer is not for maps: use show, only or ask")]
-    [InlineData("BJDebugMsg('a')", "BJDebugMsg is one of Blizzard.j's: use the game's own function")]
-    [InlineData("count = 5", "count is not known here: write `local count`")]
-    [InlineData("scene('a', print)", "scene is only for the files in scenes/")]
-    [InlineData("at(1)", "Argument count mismatch.")]
-    [InlineData("KillUnit(at(0, 0))", "Expected this to be 'unit?', but got 'Point'")]
-    [InlineData("give(Player(0), armor, 5)", "Expected this to be 'unit', but got 'player'")]
+    [InlineData("right.txt")]
+    [InlineData("wrong.txt")]
+    public void MistakesAreToldAndRightCodeIsNotRefused(string list)
+    {
+        const string Before = "local u = spawn(\"hfoo\", Player(0), at(0, 0))\n";
+        var pieces = new List<(string Code, string Told)>();
+        foreach (var line in Repository.Text($"tests/{list}").TrimEnd().Split('\n'))
+        {
+            if (line.StartsWith("  ")) pieces[^1] = (pieces[^1].Code, line.Trim());
+            else pieces.Add((line, ""));
+        }
+
+        var files = pieces.Select((p, i) => ($"code/p{i:000}.luau", Before + p.Code)).ToArray();
+        var told = _map.Problems(files).ToLookup(p => p.Split(':')[0], p => p.Split(": ", 2)[1]);
+        var seen = pieces.Select((_, i) => string.Join(" | ", told[$"code/p{i:000}.luau"]));
+        var wrong = pieces.Zip(seen).Where(p => p.First.Told != p.Second)
+            .Select(p => $"{p.First.Code}\n  {p.Second}");
+        Assert.True(!wrong.Any(), "Told of these:\n" + string.Join('\n', wrong));
+    }
+
+    [Theory]
     [InlineData("local x = 1 +", "the end of the file was not expected")]
-    [InlineData("unitType { id = 'a', from = 'b', hitPointsMaxmumBase = 5 }", "there is no field hitPointsMaxmumBase: did you mean hitPointsMaximumBase?")]
-    [InlineData("spell { id = 'a', name = 'b', target = 'none', cooldwn = 5, cast = print }", "there is no field cooldwn: did you mean cooldown?")]
-    [InlineData("show(p, { kind = 'TEXT', parts = { { hihg = 1 } } })", "there is no field hihg: did you mean high?")]
-    [InlineData("local s: Stat<unit, number> = { name = 's', base = 0, wriet = print }", "there is no field wriet: did you mean write?")]
-    [InlineData("hit(u):on(function(h) print(h.time) end)", "Type 'Wound & { plus: number, times: number }' does not have key 'time'")]
-    [InlineData("died(u)", "died() does nothing by itself: call :on(body), :wait() or :ends() on it")]
-    [InlineData("each(function() return near(u, 9) end)", "each() does nothing by itself: call :run(name, body) on it")]
-    [InlineData("print(u + 1)", "Operator '+' could not be applied to operands of types unit")]
-    [InlineData("each(function() return near(at(0, 0), 9) end, function(o) end)", "Expected this to be 'number?', but got")]
-    public void AMistakeIsToldInWordsThatHelp(string code, string told)
-    {
-        const string Before = "local p, u = Player(0), nil :: unit?\n";
-        var problems = _map.Problems(("code/a.luau", Before + code));
-        Assert.Contains($"code/a.luau:2: {told}", string.Join('\n', problems));
-    }
-
-    // Where the checker can't tell a type it says so, and that is no mistake.
-    [Theory]
-    [InlineData("local kills = {} kills[u] = (kills[u] or 0) + 1")]
-    [InlineData("local function heal(o, amount) SetWidgetLife(o, GetWidgetLife(o) + amount) end heal(u, 5)")]
-    [InlineData("local function max(a, b) if a > b then return a end return b end print(max(1, 2))")]
-    [InlineData("local function average(list) local sum = 0 for _, v in list do sum += v end return sum / #list end print(average({ 1 }))")]
-    [InlineData("local all = {} for _, o in near(u, 9) do table.insert(all, o) end table.sort(all, function(a, b) return GetWidgetLife(a) < GetWidgetLife(b) end)")]
-    [InlineData("local jobs = {} local function later(s, act) table.insert(jobs, { at = now() + s, act = act }) end later(5, function() end)")]
-    [InlineData("local levels = { 100, 200 } local function need(n) return levels[n] or 5 end print(need(3))")]
-    [InlineData("local T = {} T.__index = T function T.new() local s = setmetatable({}, T) s.level = 1 return s end function T:up() self.level += 1 end T.new():up()")]
-    [InlineData("each(function() return { 'a' } end):run('all', function(m) print('+' .. m) end)")]
-    public void WhatTheCheckerCannotTellIsNotAMistake(string code)
-    {
-        const string Before = "local u = spawn('hfoo', Player(0), at(0, 0))\n";
-        Assert.Empty(_map.Problems(("code/a.luau", Before + code)));
-    }
-
-    // The checker compares these returns with the function around them.
-    [Theory]
-    [InlineData("for _, v in near(u, 9, function(o) return o ~= u end) do KillUnit(v) end")]
-    [InlineData("if #near(u, 9, function(o) if o == u then return true end return false end) > 0 then print(1) end")]
-    [InlineData("if u == nil then print(1) elseif #near(u, 9, function(o) return #near(o, 9, function(v) return v ~= o end) > 1 end) > 0 then print(1) end")]
-    [InlineData("local function f(): number for _, v in near(u, 9, function(o) return o ~= u end) do KillUnit(v) end return 5 end f()")]
-    [InlineData("local s = 'åäö' for _, v in near(u, 9, function(o) return o ~= u end) do KillUnit(v) end print(s)")]
-    public void AFunctionInTheHeadOfALoopOrAnIfIsNotAMistake(string code)
-    {
-        const string Before = "local u = spawn('hfoo', Player(0), at(0, 0))\n";
-        Assert.Empty(_map.Problems(("code/a.luau", Before + code)));
-        var other = code.Replace("~= u", "+ 1").Replace("~= o", "+ 1").Replace("true", "o + 1");
-        Assert.NotEmpty(_map.Problems(("code/a.luau", Before + other)));
-    }
+    [InlineData("if a, b then print(1) end", "'then' expected, not ','")]
+    [InlineData("while true do wait(1)", "'end' expected, not the end of the file")]
+    public void WhatCannotBeReadIsTold(string code, string told) =>
+        Assert.Equal([$"code/a.luau:1: {told}"], _map.Problems(("code/a.luau", code)));
 
     // Each piece is checked with what the text has said before it: a boss, a hero, a spell.
     [Fact]

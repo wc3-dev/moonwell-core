@@ -3,12 +3,13 @@ using System.Text;
 namespace Mw.Code;
 
 /// <summary>
-/// What was read from a file: its Lua, the names and the files it uses, what a file of the core
-/// defines, and the places of the returns that the checker gets wrong.
+/// What was read from a file: its Lua, the names and the files it uses, what it defines at its top,
+/// and the fields that it sets in tables. For the checker: the text that it gets, the places of
+/// values that it compares with a type it has guessed, and of functions that say what they give.
 /// </summary>
 public sealed record LuaFile(
     string Lua, List<Use> Globals, List<string> Requires, List<string> Declares,
-    HashSet<(int Line, int Column)> Returns);
+    HashSet<string> Fields, string Shown, HashSet<(int, int)> Guessed, HashSet<(int, int)> Typed);
 
 /// <summary>
 /// A name that no local stands for, whether the file sets it, and whether a call of it is a whole
@@ -26,17 +27,22 @@ public readonly record struct Use(string Name, int Line, bool Written, bool Alon
 /// kept in a small table: the game saves each function with a copy of its own of such a local, so
 /// that a loaded game would go on with two.
 /// </para>
+/// <para>
+/// To the checker a field, or what a function gives, stays for ever what it is first. So where that
+/// is nil or false it gets a value that can be anything, by a name with as many letters.
+/// </para>
 /// </summary>
 public sealed class Luau
 {
-    // Module: the file's own code. Value: made here for an `if` that is a value.
-    private sealed class Function { public bool Module, Value; }
+    // Module: the file's own code. Value: made here for an `if` that is a value. Typed: what it
+    // gives is written. Returned: a return of it was read.
+    private sealed class Function { public bool Module, Value, Typed, Returned; }
 
     private sealed class Local(Function owner, int declared)
     {
         public readonly Function Owner = owner;
         public readonly int Declared = declared;
-        public bool Shared, Changes, Boxed;
+        public bool Shared, Changes, Boxed, Typed;
     }
 
     private sealed class Scope(Scope? up, Function function)
@@ -57,8 +63,9 @@ public sealed class Luau
     private readonly List<Local> _locals = [];
     private readonly List<Use> _globals = [];
     private readonly List<string> _requires = [], _declares = [];
-    private readonly HashSet<(int Line, int Column)> _returns = [];
-    private readonly StringBuilder _out = new();
+    private readonly HashSet<string> _fields = [];
+    private readonly HashSet<(int, int)> _guessed = [], _typed = [];
+    private readonly StringBuilder _out = new(), _shown;
     private Scope _scope;
     private readonly bool _bare;
     private readonly Stack<(int Label, bool Used)> _loops = new();
@@ -71,6 +78,7 @@ public sealed class Luau
         HashSet<int> wide)
     {
         (_file, _source, _tokens, _boxes, _wide) = (file, source, tokens, boxes, wide);
+        _shown = new StringBuilder(source);
         _bare = file.StartsWith("core/") || file.StartsWith("tool/"); // these know what they do
         _scope = new Scope(null, new Function { Module = !script });
     }
@@ -91,7 +99,18 @@ public sealed class Luau
         var second = new Luau(file, source, tokens, script, boxes, wide);
         second.All();
         return new LuaFile(second._out.ToString(), second._globals, second._requires,
-            second._declares, second._returns);
+            second._declares, second._fields, second._shown.ToString(), second._guessed,
+            second._typed);
+    }
+
+    /// <summary>What the checker sees for a nil and a false that something else follows.</summary>
+    public const string Nil = "_n_", False = "_f_l_";
+
+    private void Open()
+    {
+        var (token, alone) = (Now, Strength(Next.Text) == 0 && Next.Text != "::");
+        if (!alone || !(Is("nil") || Is("false"))) return;
+        _shown.Remove(token.At, token.Text.Length).Insert(token.At, Is("nil") ? Nil : False);
     }
 
     private Token Now => _tokens[_at];
@@ -156,18 +175,31 @@ public sealed class Luau
 
     private Local Declare(string name, int token)
     {
-        var local = new Local(_scope.Function, token) { Boxed = _boxes.Contains(token) };
+        var typed = token > 0 && _tokens[token + 1].Text == ":";
+        var local = new Local(_scope.Function, token)
+        {
+            Boxed = _boxes.Contains(token), Typed = typed,
+        };
         _locals.Add(local);
         return _scope.Names[name] = local;
+    }
+
+    private Local? Known(string name)
+    {
+        for (var s = _scope; s != null; s = s.Up)
+        {
+            if (s.Names.TryGetValue(name, out var local)) return local;
+        }
+
+        return null;
     }
 
     private void Name(bool written) // writes a name that is used
     {
         var token = Now;
         Take();
-        for (var s = _scope; s != null; s = s.Up)
+        if (Known(token.Text) is { } local)
         {
-            if (!s.Names.TryGetValue(token.Text, out var local)) continue;
             local.Shared |= local.Owner != _scope.Function;
             local.Changes |= written;
             if (local.Boxed) Write("[1]");
@@ -234,9 +266,7 @@ public sealed class Luau
                 Expect("end");
                 break;
             case "return":
-                if (_head) _returns.UnionWith([Place(Now), Place(Next)]);
-                Take();
-                if (!Ends && !Is(";")) Expressions();
+                Return();
                 break;
             case "break": Take(); break;
             case ";": Take(); break;
@@ -244,8 +274,19 @@ public sealed class Luau
         }
     }
 
-    // The checker compares a return in a function that lies in such a head with the function
-    // around it, which is wrong.
+    // The checker takes the first return of a function for all where no type is written. And a
+    // return in a function that lies in the head of a loop or an `if` it compares with the function
+    // around it.
+    private void Return()
+    {
+        var function = _scope.Function;
+        var guessed = _head || (function.Returned && !function.Typed);
+        function.Returned = true;
+        if (guessed) _guessed.Add(Place(Now));
+        Take();
+        if (!Ends && !Is(";")) Expressions(guessed, !function.Typed);
+    }
+
     private int Head(Func<int> read)
     {
         var before = _head;
@@ -314,7 +355,7 @@ public sealed class Luau
             Expect("in");
             var from = _out.Length;
             var direct = Now.Text is "ipairs" or "pairs";
-            if (Head(Expressions) == 1 && !direct && !_bare)
+            if (Head(() => Expressions()) == 1 && !direct && !_bare)
             {
                 var list = Tail(from);
                 Write($" ITER({list})");
@@ -334,7 +375,7 @@ public sealed class Luau
         do
         {
             Take();
-            Head(Expressions);
+            Head(() => (int)Expression());
             Expect("then");
             Inside(Block);
         }
@@ -346,6 +387,7 @@ public sealed class Luau
 
     private void LocalStatement()
     {
+        var place = Place(Now);
         Take();
         if (Is("function"))
         {
@@ -362,7 +404,7 @@ public sealed class Luau
                 Take();
             }
 
-            Body(false);
+            Body(false, place);
             return;
         }
 
@@ -394,6 +436,7 @@ public sealed class Luau
 
     private void FunctionStatement()
     {
+        var place = Place(Now);
         Take();
         var (first, name, top, from) = (_at, Now.Text, _scope.Up == null, _out.Length);
         var alone = Next.Text is not ("." or ":");
@@ -403,6 +446,7 @@ public sealed class Luau
         {
             self = Is(":");
             Take();
+            _fields.Add(Now.Text);
             Take();
         }
 
@@ -414,16 +458,16 @@ public sealed class Luau
         }
 
         Write(path);
-        var body = Body(self, self && path.Contains('['));
+        var body = Body(self, place, self && path.Contains('['));
         if (top && alone) _declares.Add($"declare function {name}{Source(first + 1, body)}");
     }
 
     private string Source(int from, int to) => _source[_tokens[from].At.._tokens[to - 1].EndsAt];
 
     // From the parameters of a function to its end. Gives the token its code begins with.
-    private int Body(bool self, bool written = false)
+    private int Body(bool self, (int, int) place, bool written = false)
     {
-        var begins = 0;
+        var (begins, function) = (0, new Function());
         if (Is("<")) SkipAngles();
         Expect("(");
         if (written) Write(Is(")") ? "self" : "self,");
@@ -441,6 +485,8 @@ public sealed class Luau
             }
 
             Expect(")");
+            function.Typed = Is(":");
+            if (function.Typed) _typed.Add(place);
             Annotation();
             begins = _at;
             foreach (var (name, token) in names) Box(name, token, false);
@@ -449,7 +495,7 @@ public sealed class Luau
             Block();
             foreach (var loop in loops.Reverse()) _loops.Push(loop);
             Expect("end");
-        }, new Function());
+        }, function);
         return begins;
     }
 
@@ -486,10 +532,12 @@ public sealed class Luau
             return;
         }
 
+        if (target.Key is ['"', .. var field, '"']) _fields.Add(field);
         while (Accept(",")) Suffixed(true, out _);
         Expect("=");
         _cast = default;
-        Expressions();
+        var guessed = target.Key != null && Known(_tokens[first].Text) is not { Typed: true };
+        Expressions(guessed, guessed);
         var named = _tokens[first + 1].Text == "=" && _globals.Count > start;
         if (_scope.Up == null && named && _globals[start].Written && _cast.To == _at)
         {
@@ -513,11 +561,13 @@ public sealed class Luau
 
     // ---- values ----
 
-    private int Expressions()
+    private int Expressions(bool guessed = false, bool open = false)
     {
         var count = 0;
         do
         {
+            if (guessed) _guessed.Add(Place(Now));
+            if (open) Open();
             Expression();
             count++;
         }
@@ -585,8 +635,9 @@ public sealed class Luau
         }
         else if (Is("function"))
         {
+            var place = Place(Now);
             Take();
-            Body(false);
+            Body(false, place);
             value = Value.True;
         }
         else if (Is("if"))
@@ -675,10 +726,12 @@ public sealed class Luau
             }
             else if (Now.Kind == Kind.Name && Next.Text == "=")
             {
+                _fields.Add(Now.Text);
                 Take();
                 Take();
             }
 
+            Open();
             Expression();
             if (!Accept(",") && !Accept(";")) break;
         }

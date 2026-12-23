@@ -1,0 +1,167 @@
+local u = GetTriggerUnit() local name = u and GetUnitName(u) or "nobody" print(name .. "!")
+local n = GetRandomInt(1, 2) == 1 and 5 or 0 print(n + 1)
+local function find(l) if not l then return end return { x = 1 } end local t = find({}) if t then print(t.x) end
+local C = {} C.__index = C function C.new(x) local self = setmetatable({}, C) self.x = x self.next = nil return self end function C:up(n) self.x = self.x + n return self end function C:link(o) self.next = o end local c = C.new(1) c:up(2):up(3) c:link(C.new(2)) print(c.next.x)
+local cmds = { gold = function(p, n) SetPlayerState(p, PLAYER_STATE_RESOURCE_GOLD, tonumber(n) or 0) end, hi = function(p) print(GetPlayerName(p)) end } local function run2(p, text) local name, rest = text:match("^%-(%w+)%s*(.*)$") if not name then return end local c = cmds[name] if c then c(p, rest) end end run2(Player(0), "-gold 5")
+local function find(l) for _, t in l do if t.x == 1 then return t end end end local t = find({ { x = 1 } }) if t then print(t.x) end
+local function pick(n) if n == 1 then return "a" elseif n == 2 then return "b" end end print(pick(1))
+local function buy(g) if g < 5 then return false end return GetTriggerUnit() end local u = buy(3) if u then print(GetUnitName(u)) end
+local function buy(g) if g < 5 then return false, "too poor" end return true end local ok, why = buy(3) if not ok then print(why) end
+local function buy(g) if g < 5 then return false, "too poor" end return true, GetTriggerUnit() end local ok, what = buy(3) if ok then print(what) end
+local s = {} s.best = GetTriggerUnit() s.n = 1 print(GetUnitName(s.best), s.n + 1)
+local s = { n = 1 } local function f() s.best = GetTriggerUnit() end f() print(s.best)
+local s = { n = 1 } s.best = GetTriggerUnit() print(s.best)
+local t = {} for w in ("a b c"):gmatch("%a+") do t[#t + 1] = w end print(table.concat(t, ","))
+local s = ("a1b2"):gsub("%d", function(d) return "<" .. d .. ">" end) print(s)
+local s, n = ("a1b2"):gsub("%d", "") print(s .. n)
+local A = {} A.__index = A function A.new(n) return setmetatable({ name = n }, A) end function A:say() print(self.name) end local B = setmetatable({}, { __index = A }) B.__index = B function B.new(n) local self = A.new(n) return setmetatable(self, B) end function B:shout() self:say() print(self.name:upper()) end B.new("x"):shout()
+local l = { 1, "a", true } for _, v in l do print(v) end
+local x = 5 x = "a" print(x)
+local target = false if GetRandomInt(1, 2) == 1 then target = GetTriggerUnit() end if target then print(target) end
+local t = nil if GetRandomInt(1, 2) == 1 then t = { x = 1 } end if t then print(t.x) end
+local best local function f(u) best = u end f(GetTriggerUnit()) if best then print(GetUnitName(best)) end
+local t local function f() t = { x = 1 } end f() if t then print(t.x) end
+local n = GetUnitName(GetTriggerUnit()):upper() print(n)
+local t = {} local p = Player(0) t[p] = t[p] or {} t[p].gold = (t[p].gold or 0) + 5 print(t[p].gold)
+local s = { best = nil, n = 0 } local function f(u) s.best = u end f(GetTriggerUnit()) s.best = GetTriggerUnit() if s.best then print(GetUnitName(s.best)) end
+local s = { at = nil } s.at = { x = 1 } print(s.at.x)
+local function find(l) if #l == 0 then return nil end return l[1] end local u = find({ GetTriggerUnit() }) KillUnit(u) if u then print(GetUnitName(u)) end
+local function find(l) if not l then return nil end return { x = 1 } end local t = find({}) if t then print(t.x) end
+local function f(a, b) if b then print(b) end print(a) end f(1) f(1, "x")
+local function f(a, b) b = b or 5 return a + b end print(f(1), f(1, 2))
+local function depth(t) local d = 0 for _, v in t do if type(v) == "table" then d = math.max(d, depth(v)) end end return d + 1 end print(depth({ {}, { {} } }))
+local M = {} M.list = {} function M.add(x) M.list[#M.list + 1] = x return #M.list end function M.get(i) return M.list[i] end return M
+local seen = {} local u = GetTriggerUnit() seen[u] = true if not seen[u] then print(1) end seen[u] = nil
+local rows = {} for i = 1, 3 do rows[#rows + 1] = { who = Player(i), n = i } end table.sort(rows, function(a, b) if a.n ~= b.n then return a.n > b.n end return GetPlayerId(a.who) < GetPlayerId(b.who) end) for i, r in rows do print(i, r.n) end
+local states = {} function states.idle(s) s.time = 0 return "walk" end function states.walk(s) s.time = s.time + 1 if s.time > 3 then return "idle" end end local s, now = {}, "idle" for i = 1, 5 do now = states[now](s) or now end print(now)
+local function f(...) local t = { ... } return #t, select("#", ...) end print(f(1, "a", nil))
+local loot = { { id = "a", w = 5 }, { id = "b", w = 1 } } local function pick() local sum = 0 for _, l in loot do sum += l.w end local r = GetRandomReal(0, sum) for _, l in loot do r -= l.w if r <= 0 then return l.id end end return loot[#loot].id end print(pick())
+local u = nil while not u do u = near(at(0, 0), 500)[1] wait(1) end KillUnit(u)
+local n = GetHeroLevel(u) > 5 and "strong" or "weak" print(n .. "!")
+local w = alive(u) and u or nil if w then KillUnit(w) end
+local s = { done = false } local function set(f) s.done = f end set(function() print(1) end) if s.done then s.done() end
+local T = {} T.__index = T function T.new() local o = setmetatable({}, T) o.target = false return o end function T:aim(w) self.target = w end T.new():aim(u)
+local T = {} T.__index = T function T.new() local o = setmetatable({}, T) o.target = nil return o end function T:aim(w) self.target = w end T.new():aim(u)
+local W = {} W.__index = W function W.new() return setmetatable({ units = {}, script = nil, count = 0 }, W) end function W:go() self.script = run("w", function() self:step() end) end function W:step() self.count += 1 table.insert(self.units, u) end local w = W.new() w:go() if w.script then stop(w.script) end print(#w.units, w.count)
+local function make() local n = 0 return function() n += 1 return n end end local c = make() print(c() + 1)
+local names = { [0] = "red", [1] = "blue" } print(names[GetPlayerId(Player(0))])
+local waves = { { kind = "hfoo", count = 5 }, { kind = "hrif", count = 5, boss = "Hpal" } } for _, w in waves do if w.boss then print(w.boss) end end
+local waves = { { kind = "hfoo" }, { kind = "hrif", wait = 5 } } for i = 1, #waves do wait(waves[i].wait or 3) end
+local n = {} n.kills = (n.kills or 0) + 1 print(n.kills)
+local function boom(where, radius) radius = radius or 200 for _, o in near(where, radius) do KillUnit(o) end end boom(u) boom(u, 5)
+local acts = { heal = function(w) KillUnit(w) end } local k = "heal" local act = acts[k] if act then act(u) end
+local State = { idle = 1, fight = 2 } local s = State.idle s = State.fight if s == State.idle then print(1) end
+local s = { target = false } s.target = u
+local function find(name) if name == "" then return false end return u end local o = find("a") if o then KillUnit(o) end if find("b") == u then print(1) end
+local function find(name) for _, o in near(u, 500) do if GetUnitName(o) == name then return o end end return nil end local o = find("a") if o then KillUnit(o) end
+local foe = near(u, 500)[1] if foe then KillUnit(foe) end
+local foe = near(u, 500)[1] KillUnit(foe) print(place(foe).x)
+local s = { gold = 0 } local function set() s.hero = u end set() print(s.hero)
+local s = { done = false } s.done = function() end
+local s = { f = function() end } s.f = function(x) return x end
+local A = {} A.__index = A function A.new(n) local s = setmetatable({}, A) s.n = n return s end function A:say() print(self.n) end local B = setmetatable({}, { __index = A }) B.__index = B function B.new(n) local s = A.new(n) setmetatable(s, B) s.extra = 5 return s end function B:more() self:say() print(self.extra) end B.new("b"):more()
+local s = { gold = 0 } s.hero = u print(s.hero)
+local s = { list = {} } s.list = { 1, 2 } s.list = { "a" }
+local s = { list = { 1 } } s.list = { a = 1 }
+local best, far = nil, 9999 for _, o in near(u, 9) do local d = distance(u, o) if d < far then best, far = o, d end end if best then SetUnitX(best, 5) end
+local target = false died():on(function(d) target = d.unit end) wait(5) if target then KillUnit(target) end
+local best = false for _, o in near(u, 9) do best = o end print(best)
+local over = false died(u):on(function() over = true end) waitUntil(function() return over end) print(over)
+local best = nil for _, o in near(u, 9) do best = o end KillUnit(best)
+local best = nil for _, o in near(u, 9) do best = o end if best then KillUnit(best) end
+local target = nil died():on(function(d) target = d.killer end) wait(5) if target then KillUnit(target) end
+local x = GetHeroLevel(u) x = "Level " .. x print(x)
+local cool = { a = 0 } local name = "b" cool[name] = now()
+local seen = { a = false } seen.b = true seen["c"] = true
+local l = { 1 } l[2] = "a"
+local rows = {} rows[1] = { 1, "a", u } print(rows[1][2])
+local M = { waves = 0 } function M.begin() M.waves = M.waves + 1 M.boss = u end M.begin() print(M.boss)
+local b local function a(n) if n > 0 then b(n - 1) end end b = function(n) a(n) end a(3)
+local d = {} local function of(p) d[p] = d[p] or { gold = 0, items = {} } return d[p] end of(Player(0)).gold += 5 table.insert(of(Player(0)).items, "a")
+local d = {} local function of(p) d[p] = d[p] or { gold = 0 } return d[p] end of(Player(0)).hero = u
+local M = { script = nil } M.script = run("a", function() wait(5) end) if M.script then stop(M.script) M.script = nil end
+local s = { target = nil } s.target = u
+local t = {} t.a = u if t.a ~= nil then KillUnit(t.a) end
+local s = { hp = 5 } s.hp = nil
+local s = { phase = 1 } s.phase = "final"
+local function buy(gold) if gold < 5 then return false, "no gold" end return true end local ok, why = buy(3) if not ok then print("no: " .. why) end
+local function buy(gold) if gold < 5 then return nil, "no gold" end return u end local got, why = buy(3) if got then KillUnit(got) else print(why) end
+local function start(o) o = o or {} local gold = o.gold or 100 print(gold) end start() start({ gold = 5 })
+local ok, err = pcall(function() error("x") end) if not ok then print("bad " .. err) end
+local gold = {} for i = 0, 3 do gold[i] = 0 end gold[0] = gold[0] + 5 print(gold[0])
+local list = { "a", "b" } print(list[math.random(#list)] .. "!")
+local list = near(u, 500) KillUnit(list[math.random(1, #list)])
+local function fact(n) if n <= 1 then return 1 end return n * fact(n - 1) end print(fact(5))
+local n repeat n = math.random(5) until n > 2 print(n)
+local acts = { heal = function(w) KillUnit(w) end } local act = acts["heal"] if act then act(u) end
+local function two() return 1, "a" end local a, b = two() print(a + 1, b .. "c")
+local function log(...) local t = { ... } for i = 1, #t do t[i] = tostring(t[i]) end print(table.concat(t, " ")) end log(1, "a", u)
+local s = { state = false } local function set(x) s.state = x end set("idle") if s.state == "idle" then print(1) end
+local s s = run("a", function() wait(5) end) stop(s)
+local t = "" for i = 1, 3 do t = t .. i end print(t)
+local a, b = 1, "x" a, b = b, a print(a, b)
+local s = { target = false } local function aim(w) s.target = w end aim(u) local function fire() if s.target then KillUnit(s.target) end end fire()
+local s = { foe = false } local function aim(w) s.foe = { unit = w } end aim(u) if s.foe then KillUnit(s.foe.unit) end
+local s = { start = false } local function go() s.start = now() end go() if s.start then print(now() - s.start) end
+local s = { start = false } local function go() s.start = now() end go() print(now() - s.start)
+print("gold: " .. GetPlayerState(Player(0), PLAYER_STATE_RESOURCE_GOLD) .. "!")
+local function both() return true, u end local ok, o = both() if ok then KillUnit(o) end
+local grid = {} for x = 1, 3 do grid[x] = {} for y = 1, 3 do grid[x][y] = false end end grid[1][2] = u
+local function f(x) if type(x) == "number" then return x + 1 elseif type(x) == "string" then return x .. "a" end return x end print(f(1), f("a"))
+local data = {} data[u] = { hits = 0 } data[u].hits += 1 print(data[u].hits)
+local s = { who = u } s.who = nil print(s)
+local names = { hfoo = "Footman" } print(names["hfoo"] .. "s")
+local n = 0 while true do n = n + 1 if n > 5 then break end end print(n)
+local board = {} for x = 1, 8 do board[x] = {} for y = 1, 8 do board[x][y] = 0 end end board[1][2] += 1 local total = 0 for x = 1, 8 do for y = 1, 8 do total += board[x][y] end end print(total)
+local queue = {} local function push(what) queue[#queue + 1] = what end local function pop() return table.remove(queue, 1) end push("a") push("b") while #queue > 0 do print(pop()) end
+local handlers = {} local function on(name, f) handlers[name] = handlers[name] or {} table.insert(handlers[name], f) end local function fire(name, ...) for _, f in handlers[name] or {} do f(...) end end on("start", function(who) print(who) end) fire("start", "me")
+local Tower = {} Tower.__index = Tower function Tower.new(owner, x, y) local self = setmetatable({}, Tower) self.owner = owner self.level = 1 self.where = at(x, y) return self end function Tower:upgrade() self.level += 1 print("level " .. self.level) end local t = Tower.new(Player(0), 1, 2) t:upgrade()
+local income = {} for i = 0, 11 do income[i] = 10 end detach("income", function() while true do wait(10) for i = 0, 11 do local p = Player(i) SetPlayerState(p, PLAYER_STATE_RESOURCE_GOLD, GetPlayerState(p, PLAYER_STATE_RESOURCE_GOLD) + income[i]) end end end) income[0] += 5
+local function counter() local n = 0 return function() n += 1 return n end end local c = counter() print(c() + c())
+local function max(a, b) if a > b then return a end return b end local function clamp(x, low, high) return math.max(low, math.min(high, x)) end print(max(1, 2), clamp(5, 1, 3))
+local function damageAll(where, radius, amount, source) for _, u in near(where, radius) do if u ~= source then UnitDamageTarget(source, u, amount, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, nil) end end end damageAll(at(0, 0), 300, 50, spawn("hfoo", Player(0), at(0, 0)))
+local buffs = {} local function addBuff(u, name, seconds) buffs[u] = buffs[u] or {} if buffs[u][name] then return false end buffs[u][name] = true detach(name, function() died(u):ends() atEnd(function() buffs[u][name] = nil end) wait(seconds) end) return true end print(addBuff(spawn("hfoo", Player(0), at(0, 0)), "slow", 5))
+local items = { sword = { cost = 100, name = "Sword" }, ring = { cost = 50, name = "Ring" } } local function buy(player, what) local item = items[what] if not item then return end local gold = GetPlayerState(player, PLAYER_STATE_RESOURCE_GOLD) if gold < item.cost then return end SetPlayerState(player, PLAYER_STATE_RESOURCE_GOLD, gold - item.cost) print("bought " .. item.name) end buy(Player(0), "sword")
+local state = "idle" local boss = spawn("ogru", Player(1), at(0, 0)) local function become(new) state = new print("now " .. state) end detach("mind", function() while alive(boss) do if state == "idle" and #near(boss, 600, function(u) return IsUnitEnemy(u, Player(1)) end) > 0 then become("fight") elseif state == "fight" then wait(5) become("idle") end wait(0.5) end end)
+local function shuffle(list) for i = #list, 2, -1 do local j = GetRandomInt(1, i) list[i], list[j] = list[j], list[i] end return list end for _, v in shuffle({ 1, 2, 3 }) do print(v) end
+local heroes = { "Hpal", "Hamg", "Hmkg" } local picked = {} for i, id in heroes do local h = spawn(id, Player(i - 1), at(i * 100, 0)) picked[i] = h end for i = 1, #picked do SetHeroLevel(picked[i], 5, false) end
+local start = now() local function elapsed() return now() - start end show(Player(0), { kind = "TEXT", text = function() return string.format("%d:%02d", elapsed() // 60, elapsed() % 60) end })
+local spots = { at(0, 0), at(100, 0), at(200, 50) } local u = spawn("hfoo", Player(0), spots[1]) for i = 2, #spots do glide(u, spots[i], 1) end local nearest, best = nil, math.huge for _, p in spots do local d = distance(u, p) if d < best then nearest, best = p, d end end if nearest then print(nearest.x) end
+local config = { easy = { hp = 0.5 }, hard = { hp = 2 } } local mode = "easy" local scale = config[mode].hp print(scale * 2)
+local text = "" for i = 1, 3 do text = text .. i .. ", " end print(text, #text, text:upper(), text:sub(1, -3))
+local owner = {} for _, u in near(at(0, 0), 9999) do local p = GetOwningPlayer(u) owner[p] = (owner[p] or 0) + 1 end for i = 0, 3 do print(owner[Player(i)] or 0) end
+local function average(list) local sum = 0 for _, v in list do sum = sum + v end return sum / #list end print(average({ 1, 2, 3 }))
+local last = {} hurt():on(function(w) if w.source and w.attack then last[w.target] = w.source end end) died():on(function(d) local by = d.killer or last[d.unit] if by then print(GetUnitName(by)) end last[d.unit] = nil end)
+local name, amount = ("-gold 500"):match("^%-(%a+) (%d+)$") if name == "gold" then SetPlayerState(Player(0), PLAYER_STATE_RESOURCE_GOLD, tonumber(amount) or 0) end
+local acts = {} acts.jump = function(u) print(GetUnitName(u)) end acts["run"] = function(u) print(GetUnitName(u)) end local function play(what, u) acts[what](u) end play("jump", spawn("hfoo", Player(0), at(0, 0)))
+local jobs = {} local function later(seconds, act) table.insert(jobs, { at = now() + seconds, act = act }) end later(5, function() print("now") end) detach("jobs", function() while true do for i = #jobs, 1, -1 do if now() >= jobs[i].at then jobs[i].act() table.remove(jobs, i) end end wait(0.1) end end)
+local ok, value = pcall(function() return 5 end) if ok then print(value + 1) end
+local function sum(...) local s = 0 for i = 1, select("#", ...) do s += (select(i, ...)) end return s end print(sum(1, 2, 3))
+local grid = {} local function key(x, y) return x .. "," .. y end grid[key(1, 2)] = "wall" if grid[key(1, 2)] == "wall" then print("blocked") end
+local data = { { "Hpal", 100 }, { "Hamg", 200 } } for _, row in data do print(row[1], row[2]) end
+local best for _, u in near(at(0, 0), 500) do if not best or GetWidgetLife(u) < GetWidgetLife(best) then best = u end end if best then KillUnit(best) end
+local target detach("find", function() target = waitUntil(function() return near(at(0, 0), 300)[1] end) KillUnit(target) end)
+local shown = false local function toggle() shown = not shown end show(Player(0), { kind = "BACKDROP", x = 0.1, y = 0.1, wide = 0.1, high = 0.1, hidden = function() return not shown end, parts = { { kind = "TEXT", text = "Hi", x = 0.01, y = 0.01, wide = 0.05, high = 0.01 } } }) toggle()
+local round = 0 while round < 3 do round += 1 race(function() local living = {} for i = 1, 5 do living[i] = spawn("ogru", Player(1), at(i * 60, 0)) end for _, g in living do died(g):wait() end end, function() wait(60) end) end
+local function onlyFoes(p) return function(u) return IsUnitEnemy(u, p) end end for _, u in near(at(0, 0), 500, onlyFoes(Player(0))) do KillUnit(u) end
+local quest = { steps = { "one", "two" }, at = 1 } function quest.next() quest.at += 1 return quest.steps[quest.at] end print(quest.next())
+local levels = { [1] = 100, [2] = 200 } for level, need in levels do print(level, need) end local function need(level) return levels[level] or math.huge end print(need(3))
+local camera = tonumber(ask(Player(0), function() return tostring(GetCameraTargetPositionX()) end)) if camera then print(camera + 1) end
+local h = spawn("Hpal", Player(0), at(0, 0)) local bonus = give(h, armor, 0) hit(h):on(function(w) bonus(w.amount > 50 and 5 or 0) end) local aura = each(function() return near(h, 500) end) aura:run("aura", function(u) give(u, armor, 2) if u == h then return end multiply(u, speed, 1.1) end)
+local kills = {} kills[u] = (kills[u] or 0) + 1
+local function heal(o, amount) SetWidgetLife(o, GetWidgetLife(o) + amount) end heal(u, 5)
+local function max(a, b) if a > b then return a end return b end print(max(1, 2))
+local function average(list) local sum = 0 for _, v in list do sum += v end return sum / #list end print(average({ 1 }))
+local all = {} for _, o in near(u, 9) do table.insert(all, o) end table.sort(all, function(a, b) return GetWidgetLife(a) < GetWidgetLife(b) end)
+local jobs = {} local function later(s, act) table.insert(jobs, { at = now() + s, act = act }) end later(5, function() end)
+local levels = { 100, 200 } local function need(n) return levels[n] or 5 end print(need(3))
+local T = {} T.__index = T function T.new() local s = setmetatable({}, T) s.level = 1 return s end function T:up() self.level += 1 end T.new():up()
+each(function() return { "a" } end):run("all", function(m) print("+" .. m) end)
+for _, v in near(u, 9, function(o) return o ~= u end) do KillUnit(v) end
+if #near(u, 9, function(o) if o == u then return true end return false end) > 0 then print(1) end
+if u == nil then print(1) elseif #near(u, 9, function(o) return #near(o, 9, function(v) return v ~= o end) > 1 end) > 0 then print(1) end
+local function f(): number for _, v in near(u, 9, function(o) return o ~= u end) do KillUnit(v) end return 5 end f()
+local s = "åäö" for _, v in near(u, 9, function(o) return o ~= u end) do KillUnit(v) end print(s)
+each(function() return {} end):run("a", function() print(1) end)
+local list = {} each(function() if not alive(u) then return {} end return list end):run("a", print)
+each(function() if alive(u) then return near(u, 300) end return {} end, 0.5):run("a", function(o) KillUnit(o) end)

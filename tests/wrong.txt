@@ -1,0 +1,172 @@
+print(u + 1)
+  Operator '+' could not be applied to operands of types unit and number
+local a = "x" print(a + 1)
+  Operator '+' could not be applied to operands of types string and number
+local t = ask(Player(0), function() return "a" end) print(#t)
+  this can be nil: check it first, or write `or` and another value
+local function f(): unit print(1) end f()
+  Not all codepaths in this function return 'unit'.
+local n = 5 n()
+  this is a number: it can't be called, and is no list for a loop
+local p = at(1, 2) p()
+  this is a Point: it can't be called, and is no list for a loop
+if GetWidgetLife(u) > "5" then print(1) end
+  Cannot compare unrelated types 'number' and 'string' with '>'
+if u < 5 then print(1) end
+  Cannot compare unrelated types 'unit' and 'number' with '<'
+give(u, paused, 5)
+  Expected this to be 'boolean', but got 'number'
+spawn("hfoo", Player(0))
+  Function expects 3 to 4 arguments, but only 2 are specified
+give(Player(0), armor, 5)
+  Expected this to be 'unit', but got 'player'
+give(u, armor, "5")
+  Expected this to be 'number', but got 'string'
+each({ u }):run("a", function(x) print(x) end)
+  a function belongs here: write `function() return ... end`
+print(spell { id = "A", name = "x", target = "point", cast = function(c) print(c.cster) end })
+  there is no field cster: did you mean caster?
+died(u):on(function(d) print(d.kiler) end)
+  there is no field kiler: did you mean killer?
+hit(u):on(function(h) h.time *= 2 end)
+  there is no field time: did you mean times?
+print(spell { id = "A", name = "x", target = "point", cooldwn = 5, cast = function(c) end })
+  there is no field cooldwn: did you mean cooldown?
+print(spell { id = "A", name = "x", target = "point", cast = function(c) c.count = 1 end })
+  there is no field count: did you mean amount?
+show(Player(0), { kind = "TEXT", hihg = 5 })
+  there is no field hihg: did you mean high?
+show(Player(0), { kind = "TEXT", text = u })
+  Expected this to be '((() -> any) | number | string)?', but got 'unit'
+print(u.name)
+  a unit has no name: give it to one of the game's functions, as in GetUnitName(unit)
+local d = died(u):wait() print(place(d.killer).x)
+  this can be nil: check it first, or write `or` and another value
+print(#5)
+  Operator '#' could not be applied to operand of type number
+local count = 1 print(cuont)
+  there is no cuont
+for _, x in 5 do print(x) end
+  this is a number: it can't be called, and is no list for a loop
+for _, x in u do print(x) end
+  this is a unit: it can't be called, and is no list for a loop
+local w = ("a"):match("a") print(w .. "b")
+  this can be nil: check it first, or write `or` and another value
+local w = ("a"):match("a") print(w:upper())
+  this can be nil: check it first, or write `or` and another value
+print(math.flor(5))
+  there is no field flor: did you mean floor?
+local t: Point? = nil print(t.x)
+  this can be nil: check it first, or write `or` and another value
+local function f(): Point? return nil end print(f().x)
+  this can be nil: check it first, or write `or` and another value
+died(u):onn(function(d) end)
+  there is no field onn: did you mean on?
+u:kill()
+  a unit has no kill: give it to one of the game's functions, as in GetUnitName(unit)
+BlzSetUnitName(u, 5)
+  Expected this to be 'string', but got 'number'
+SetUnitX(u)
+  Function expects 2 arguments, but only 1 is specified
+KillUnit(u, 5)
+  Function expects 0 to 1 argument, but 2 are specified
+KillUnit(Player(0))
+  Expected this to be 'unit?', but got 'player'
+print(-u)
+  Operator '-' could not be applied to operand of type unit | Expected this to be 'number', but got 'unit'
+print(unitType { id = "a", from = "b", hitPointsMaxmumBase = 5 })
+  there is no field hitPointsMaxmumBase: did you mean hitPointsMaximumBase?
+print(unitType { id = "a", from = "b", hitPointsMaximumBase = "5" })
+  Expected this to be 'number?', but got 'string'
+died(u):on(print(1))
+  Function expects 2 arguments, but only 1 is specified
+local function f(a: number) print(a) end f("x")
+  Expected this to be 'number', but got 'string'
+local s = { kills = 0 } print(s.kils)
+  there is no field kils: did you mean kills?
+print(at(1, 2).z)
+  there is no field z
+print(near({ x = 5 }, 100))
+  this Point needs a field y
+race(5)
+  a function belongs here: write `function() return ... end`
+local n: number = GetUnitName(u) print(n)
+  Expected this to be 'number', but got 'string'
+print(("a"):uper())
+  there is no uper: did you mean upper? in the game's Lua
+print(string.formt("a"))
+  there is no formt: did you mean format? in the game's Lua
+local n = tonumber("5") print(n + 1)
+  this can be nil: check it first, or write `or` and another value
+local x: Event<string, number> = event("x") print(x)
+  Generic type 'Event<T>' expects 1 type argument, but 2 are specified
+local x: Foo = 5 print(x)
+  Unknown type 'Foo'
+wait("a")
+  Expected this to be 'number', but got 'string'
+local function f(): number return "a" end f()
+  Expected this to be 'number', but got 'string'
+each(function() return 5 end):run("a", print)
+  Expected this to be '{T}', but got 'number'
+print(spell { id = "A", name = "x", target = "area", cast = function(c) end })
+  Expected this to be '"none" | "point" | "unit"', but got '"area"'
+print("a" .. alive(GetTriggerUnit()))
+  Operator '..' could not be applied to operands of types string and boolean
+if GetWidgetLife(GetTriggerUnit()) == "5" then print(1) end
+  Cannot compare unrelated types 'number' and '"5"' with '=='
+SetUnitX(GetTriggerUnit(), false)
+  Expected this to be 'number', but got 'boolean'
+died:on(function() end)
+  a function has no on: call it first, as in died()
+died().wait()
+  write a colon: `:wait(`
+local function f(x): number if x then return 5 end end f(1)
+  Not all codepaths in this function return 'number'.
+GetTriggerUnit():on(function() end)
+  a unit has no on: give it to one of the game's functions, as in GetUnitName(unit)
+local C = {} C.__index = C function C.new() return setmetatable({ u = GetTriggerUnit() }, C) end KillUnit(C.new())
+  Expected this to be 'unit?', but got 'setmetatable<{ u: unit }, C>'
+KillUnit(function() end)
+  Expected this to be 'unit?', but got '(...any) -> ()'
+local tower = { unit = GetTriggerUnit() } KillUnit(tower)
+  Expected this to be 'unit?', but got 'tower'
+type Row = { who: player, n: number } local r: Row = { who = Player(0), n = "5" } print(r.m)
+  Expected this to be 'number', but got 'string' | there is no field m
+local x = GetRandomInt(1, 2) == 1 SetUnitX(GetTriggerUnit(), x)
+  Expected this to be 'number', but got 'boolean'
+give(GetTriggerUnit(), armor, true)
+  Expected this to be 'number', but got 'boolean'
+local kills: {[unit]: number} = {} kills[Player(0)] = 5
+  Expected this to be 'unit', but got 'player'
+local kills: {[unit]: number} = {} kills[GetTriggerUnit()] = "5"
+  Expected this to be 'number?', but got 'string'
+local d = died:wait()
+  a function has no wait: call it first, as in died()
+KillUnt(u)
+  there is no KillUnt: did you mean KillUnit?
+CreateUnit(Player(0), 1, 0, 0, 0)
+  CreateUnit is not for maps: use spawn
+print(GetLocalPlayer())
+  GetLocalPlayer is not for maps: use show, only or ask
+BJDebugMsg('a')
+  BJDebugMsg is one of Blizzard.j's: use the game's own function
+count = 5
+  count is not known here: write `local count`
+scene("a", print)
+  scene is only for the files in scenes/
+local s: Stat<unit, number> = { name = "s", base = 0, wriet = print } print(s)
+  there is no field wriet: did you mean write?
+died(u)
+  died() does nothing by itself: call :on(body), :wait() or :ends() on it
+each(function() return near(u, 9) end)
+  each() does nothing by itself: call :run(name, body) on it
+each(function() return near(u, 9) end, function(o) end)
+  each() does nothing by itself: call :run(name, body) on it | Expected this to be 'number?', but got '(unknown) -> ()'
+waitUntil(alive(u))
+  a function belongs here: write `function() return ... end`
+run("a", 5)
+  a function belongs here: write `function() return ... end`
+local n = 0 for _, v in near(u, 9, function(o) return o + 1 end) do n += 1 end print(n)
+  Operator '+' could not be applied to operands of types unit and number
+if GetUnitTypeId(u) == "hfoo" then print(1) end
+  Cannot compare unrelated types 'number' and '"hfoo"' with '=='

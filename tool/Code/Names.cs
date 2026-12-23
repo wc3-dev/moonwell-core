@@ -73,23 +73,30 @@ public sealed class Names
 
     private static string Type(string kind, IEnumerable<Field> fields)
     {
-        var lives = kind == "unit" ? "lives: ((unit: unit) -> ())?, " : "";
+        var code = kind switch
+        {
+            "unit" => "lives: ((unit: unit) -> ())?, ",
+            "item" => "carried: ((unit: unit, item: item) -> ())?, ",
+            _ => "",
+        };
         return $"export type {char.ToUpperInvariant(kind[0])}{kind[1..]}Type = "
-            + $"{{ id: string, from: string, {lives}{FieldsOf(fields)} }}";
+            + $"{{ id: string, from: string, {code}{FieldsOf(fields)} }}";
     }
 
     /// <summary>What the core's own files can use.</summary>
     public Definition ForCore(IEnumerable<string> declares) =>
         new("core", $"{_natives}{_types}{Bare}{string.Join('\n', declares)}\n");
 
+    private const string Open = $"declare {Luau.Nil}: any\ndeclare {Luau.False}: any\n";
+
     // what only the core and the tool use
     private const string Bare =
-        "declare inner: any\ndeclare function load(...: any): (any, string?)\n";
+        $"{Open}declare inner: any\ndeclare function load(...: any): (any, string?)\n";
 
     /// <summary>What a map can use, with what the World Editor's script calls its things.</summary>
     public Definition ForMap(IEnumerable<string> declares, string worldEditor)
     {
-        var text = new StringBuilder(_types);
+        var text = new StringBuilder(_types).Append(Open);
         foreach (var line in _natives.Split('\n'))
         {
             var name = Regex.Match(line, @"^declare function (\w+)").Groups[1].Value;
@@ -139,7 +146,7 @@ public sealed class Names
     public static string? Like(string name, IEnumerable<string> names)
     {
         var (most, low) = (1 + name.Length / 5, name.ToLowerInvariant());
-        return names.Where(n => Math.Abs(n.Length - name.Length) <= most)
+        return name.Length < 3 ? null : names.Where(n => Math.Abs(n.Length - name.Length) <= most)
             .Select(n => (Name: n, Far: Far(low, n.ToLowerInvariant())))
             .Where(n => n.Far <= most).OrderBy(n => n.Far).Select(n => n.Name).FirstOrDefault();
     }

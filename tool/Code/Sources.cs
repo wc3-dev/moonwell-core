@@ -6,7 +6,7 @@ namespace Mw.Code;
 /// The Luau files of the core, the tool and a map: read, checked and turned into Lua. A look reads
 /// only what has changed since the last one.
 /// </summary>
-public sealed partial class Sources(Project project, Names names) : IDisposable
+public sealed class Sources(Project project, Names names) : IDisposable
 {
     private sealed class Source(string file, string path, string module, bool map)
     {
@@ -34,8 +34,8 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
     private Checker? _checker;
     private Task<List<Found>>? _late; // the checker's answer about the files that use changed ones
     private List<Source> _users = []; // those files
+    private Words? _words;
     private string _defined = "";
-    private List<string> _known = [], _fields = [];
 
     /// <summary>Every file as Lua, by its name: <c>code/main.luau</c>.</summary>
     public IEnumerable<(string File, string Lua)> Lua =>
@@ -171,12 +171,8 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
             }
 
             var lines = source.Told.Select(t => t.Line).ToHashSet();
-            foreach (var found in all[source.Module])
-            {
-                if (Say(source, found) is not { } text) continue;
-                if (lines.Contains(found.Line) && text.StartsWith("there is no ")) continue;
-                source.Told.Add((found.Line, text));
-            }
+            source.Told.AddRange(Say(source, all[source.Module])
+                .Where(t => !lines.Contains(t.Line) || !t.Text.StartsWith("there is no ")));
         }
     }
 
@@ -198,9 +194,8 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         var told = source.Read.Globals.Select(use => Told(source, use)).OfType<string>().ToList();
         if (_checker != null && told.Count == 0)
         {
-            var found = _checker.Check(["do"], [new Module("do", source.Text, "map")]);
-            told.AddRange(found.GetAwaiter().GetResult().Select(f => Say(source, f))
-                .OfType<string>());
+            var found = _checker.Check(["do"], [new Module("do", source.Read.Shown, "map")]);
+            told.AddRange(Say(source, found.GetAwaiter().GetResult()).Select(t => t.Text));
         }
 
         return (source.Read.Lua, told);
@@ -240,9 +235,7 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
             _defined = string.Join('\n', declares);
             _unchecked.UnionWith(_all.Keys);
             var map = names.ForMap(declares.Concat(Scenes), project.Script);
-            _known = [.. Declared().Matches(map.Text).Select(m => m.Groups[1].Value)];
-            var types = map.Text.Split('\n').Where(l => !l.StartsWith("declare "));
-            _fields = [.. types.SelectMany(l => Named().Matches(l)).Select(m => m.Value)];
+            _words = new Words(map.Text);
             define.Add(map);
             if (project.OwnCore) define.Add(names.ForCore(declares));
         }
@@ -252,7 +245,7 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         var gone = _gone.Except(ours.Select(s => s.Module)).ToList();
         _unchecked.Clear();
         _gone.Clear();
-        var set = changed.Select(s => new Module(s.Module, s.Text, s.Map ? "map" : "core"));
+        var set = changed.Select(s => new Module(s.Module, s.Read!.Shown, s.Map ? "map" : "core"));
         Keep(changed, _checker!.Check(changed.Select(s => s.Module), set, gone, define));
 
         var about = changed.Select(s => s.Module).Concat(gone).ToHashSet();
@@ -267,50 +260,20 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         _late = _checker.Check(_users.Select(s => s.Module));
     }
 
-    [GeneratedRegex(@"^declare (?:function )?(\w+)", RegexOptions.Multiline)]
-    private static partial Regex Declared();
-
-    [GeneratedRegex(@"\b\w+(?=: )")]
-    private static partial Regex Named();
-
-    // So the checker says that it can't tell a type. That is no mistake of the map's.
-    [GeneratedRegex("""
-        'unknown'|^Operator\ .*(\bunknown\b|\ where\ t1)|^Property\ .*unknown.*\ is\ read-only|\{-
-        |\b(add|sub|mul|div|idiv|mod|pow|unm|concat|len|lt|le|eq)<|[Cc]onsider\ (adding|annotating)
-        |exactly\ `[^`]*`,\ but\ got\ `nil`
-        """, RegexOptions.IgnorePatternWhitespace)]
-    private static partial Regex Unsure();
-
-    // the checker's words, or ours where those would not help, or nothing where they are wrong
-    private string? Say(Source source, Found found)
+    // Puts what the checker has found in a file into words, those that are to be told.
+    private IEnumerable<(int Line, string Text)> Say(Source source, IEnumerable<Found> found)
     {
-        var text = Regex.Replace(found.Message.Trim(), @"\s+", " ");
-        if (Unsure().IsMatch(text)) return null;
-        var line = source.Text.Split('\n').ElementAtOrDefault(found.Line - 1) ?? "";
-        if (Regex.Match(text, "^Unknown global '(\\w+)'") is { Success: true } unknown)
+        var map = _all.Values.Where(s => s.Map && s.Read != null).Append(source).ToList();
+        var fields = map.SelectMany(s => s.Read!.Fields).ToHashSet();
+        var types = map.SelectMany(s => s.Read!.Declares)
+            .Select(d => Regex.Match(d, @"^(?:export )?type (\w+)").Groups[1].Value).ToHashSet();
+        var lines = source.Text.Split('\n');
+        foreach (var f in found)
         {
-            var name = unknown.Groups[1].Value;
-            var like = Names.Like(name, _known);
-            return $"there is no {name}" + (like == null ? "" : $": did you mean {like}?");
+            var line = lines.ElementAtOrDefault(f.Line - 1) ?? "";
+            var text = _words!.Say(f, source.Read!, line, types, fields);
+            if (text != null) yield return (f.Line, text);
         }
-
-        if (text.StartsWith("Unknown require"))
-        {
-            var file = Regex.Match(line, "require *\\(? *[\"'`]([^\"'`]*)").Groups[1].Value;
-            return $"there is no code/{file}.luau";
-        }
-
-        var place = (found.Line, found.Column);
-        if (text.StartsWith("Expected this") && source.Read!.Returns.Contains(place)) return null;
-        if (text.StartsWith("Expected this to be unreachable"))
-        {
-            var before = line[..Math.Min(found.Column, line.Length)];
-            var field = Regex.Match(before, @"(\w+)\s*=\s*$").Groups[1].Value;
-            var like = Names.Like(field, _fields);
-            return $"there is no field {field}" + (like == null ? "" : $": did you mean {like}?");
-        }
-
-        return Regex.Replace(text, "; there is no corresponding overload for __\\w+", "");
     }
 
     public void Dispose() => _checker?.Dispose();

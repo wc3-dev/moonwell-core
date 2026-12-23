@@ -205,15 +205,30 @@ public sealed class LuauTests
         Assert.Equal(alone, globals.Contains(new Use("a", 1, false, true)));
     }
 
-    [Fact]
-    public void ReturnsInTheHeadOfALoopOrAnIfAreKnown()
-    {
-        const string Code = """
-            for _ in a(function() return 1 end) do f(function() return 2 end) end
-            if a(function() return 3 end) then f(function() return 4 end) end
-            return 5
-            """;
-        (int, int)[] places = [(1, 22), (1, 29), (2, 16), (2, 23)];
-        Assert.Equal(places, Luau.Read("test.luau", Code).Returns.Order());
-    }
+    // These the checker compares with a type that it has guessed. ^ shows the places.
+    [Theory]
+    [InlineData("for _ in a(function() return 1 end) do f(function() return 2 end) end",
+        "                      ^      ^")]
+    [InlineData("if a(function() return 1 end) then f(function() return 2 end) end",
+        "                ^      ^")]
+    [InlineData("local function f() if a then return 1 end return 2, 3 end",
+        "                                          ^      ^  ^")]
+    [InlineData("local function f(): number if a then return 1 end return 2 end", "")]
+    [InlineData("local t = { a = 1 } t.a, t.b = 'x', 2 t[1] = 3",
+        "                               ^    ^        ^")]
+    [InlineData("local t: T, u = { a = 1 }, 5 t.a = 2 u = 6", "")]
+    [InlineData("local function f(a: T, b) a.x = 1 b.x = 1 end", "                                        ^")]
+    public void WhatTheCheckerComparesWithAGuessIsKnown(string code, string places) =>
+        Assert.Equal(places.Index().Where(c => c.Item == '^').Select(c => (1, c.Index)),
+            Luau.Read("test.luau", code).Guessed.Order());
+
+    [Theory]
+    [InlineData("t = { a = nil, false, [2] = nil }", "t = { a = _n_, _f_l_, [2] = _n_ }")]
+    [InlineData("t.a = nil t[1] = false a = nil", "t.a = _n_ t[1] = _f_l_ a = nil")]
+    [InlineData("t = { a = nil or 5, b = nil == c, c = nil :: T? }", null)]
+    [InlineData("function f() return nil, false end", "function f() return _n_, _f_l_ end")]
+    [InlineData("function f(): T? return nil end f(nil, false)", null)]
+    [InlineData("local t: T = {} t.a = nil", null)]
+    public void NilAndFalseCanBeAnythingToTheChecker(string code, string? shown) =>
+        Assert.Equal(shown ?? code, Luau.Read("test.luau", code).Shown);
 }
