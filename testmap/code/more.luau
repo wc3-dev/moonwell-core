@@ -66,13 +66,13 @@ more.size = {
   end,
 } :: Stat<unit, number>
 
----How high above the ground a unit is.
+---How much higher above the ground a unit is than usual.
 more.height = {
-  name = "height", base = 0, read = GetUnitFlyHeight,
-  write = function(u, value)
+  name = "height", base = 0,
+  write = function(u, value: number)
     local crow = FourCC("Amrf") -- lets a unit that walks leave the ground
     if UnitAddAbility(u, crow) then UnitRemoveAbility(u, crow) end
-    SetUnitFlyHeight(u, value, 0)
+    SetUnitFlyHeight(u, GetUnitDefaultFlyHeight(u) + value, 0)
   end,
 } :: Stat<unit, number>
 

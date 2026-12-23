@@ -1,4 +1,5 @@
 local u = GetTriggerUnit() local name = u and GetUnitName(u) or "nobody" print(name .. "!")
+for i in ipairs({ "a", "b" }) do print(i) end for i in pairs({ "a", "b" }) do print(i) end
 local n = GetRandomInt(1, 2) == 1 and 5 or 0 print(n + 1)
 local function find(l) if not l then return end return { x = 1 } end local t = find({}) if t then print(t.x) end
 local C = {} C.__index = C function C.new(x) local self = setmetatable({}, C) self.x = x self.next = nil return self end function C:up(n) self.x = self.x + n return self end function C:link(o) self.next = o end local c = C.new(1) c:up(2):up(3) c:link(C.new(2)) print(c.next.x)

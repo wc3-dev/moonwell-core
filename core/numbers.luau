@@ -10,7 +10,7 @@ type Claim = { value: any, times: boolean }
 type Held = { base: any, wrote: any, seen: any, claims: {Claim} }
 local held: {[any]: {[any]: Held}} = {}
 -- One that the game keeps is written down once: two would each undo what the other writes.
-local named: {[string]: Stat<any, any>} = {}
+local named: {[string]: Stat<any, any>}, written: {Stat<any, any>} = {}, {}
 
 local function total(h: Held): any
   if type(h.base) == "boolean" then
@@ -44,10 +44,10 @@ end
 
 local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (any) -> ()
   if s.write then
-    if (named[s.name] or s) ~= s then
+    if not named[s.name] then named[s.name], written[#written + 1] = s, s end
+    if named[s.name] ~= s then
       error(`two numbers are called {s.name}: write one, and require it`, 2)
     end
-    named[s.name] = s
   end
   local stats = held[o] or {}
   held[o] = stats
@@ -98,11 +98,12 @@ function inner.forgetNumbers(of: any): () held[of] = nil end
 
 ---Writes a unit's numbers again, once it has turned into another type: the game drops some then.
 function inner.writeAgain(u: unit): ()
-  for s, h in next, held[u] or {} do
-    if s.read then
-      h.wrote = nil
-      settle(u, s, h)
-    end
+  for _, s in ipairs(written) do
+    local h = held[u] and held[u][s]
+    if not h then continue end
+    if s.write and not s.read then s.write(u, s.base) end -- the game counts pauses
+    h.wrote = nil
+    settle(u, s, h)
   end
 end
 

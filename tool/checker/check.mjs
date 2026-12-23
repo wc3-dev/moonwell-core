@@ -11,6 +11,8 @@ function answer({ define = [], set = [], drop = [], check = [] }) {
   const found = check.length ? luau.checkModules(check) : []
   return found.flatMap(({ name, result: { diagnostics } }) => diagnostics
     .filter(d => d.module === name && d.kind !== 'lint') // not those of the files that it uses
+    // Luau's own mistake, for a loop with one name: for i in ipairs(list) do
+    .filter(d => !/expects (\d+) arguments, but \1 are specified/.test(d.message))
     .map(({ message, location: { begin } }) =>
       ({ module: name, line: begin.line + 1, column: begin.column, message })))
 }

@@ -141,16 +141,16 @@ rage(20)
 if get(boss, armor) > 10 then print("tough") end -- what it is now, with all changes
 ```
 
-Any number of scripts can change the same number, and end in any order. What the game changes itself
-meanwhile, such as the armor of a new level, stays. A `detach`ed script that waits for ever changes
-it for good.
+Any number of scripts can change one number, and end in any order. What the game changes itself,
+such as armor by a new level, stays. A `detach`ed script that waits for ever changes it for good.
 
 The core has the seven that most code fights over: `armor`, `damage` (without its dice), `speed`,
 `attackSpeed` (1 is usual, 1.5 half as fast again), and three that are on while any script gives
 `true`: `paused`, `invulnerable` and `hidden`.
 
 A number of your own is a small table, and can belong to anything. With `write` it is one that the
-game keeps. Write it in one file and `require` it: two with the same name are refused.
+game keeps, and with `read` one that the game changes by itself too. Write it in one file and
+`require` it: two with the same name are refused.
 
 ```lua
 local income: Stat<player, number> = { name = "income", base = 10 }

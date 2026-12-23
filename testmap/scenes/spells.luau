@@ -97,21 +97,36 @@ scene("teach gives any ability, and takes it when nobody gives it any more", fun
   check("one that the map lacks is told", not ok and told ~= nil, why)
 end)
 
+-- Lets a unit hit an ogre, and gives what each blow deals
+local function blows(u: unit): {number}
+  local x, y = GetUnitX(u), GetUnitY(u)
+  local foe, list = spawn("ogru", Player(1), at(x - 250, y)), {} :: {number}
+  give(foe, paused, true)
+  multiply(foe, armor, 0)
+  BlzSetUnitMaxHP(foe, 9000)
+  SetWidgetLife(foe, 9000)
+  hurt(foe, u):on(function(h) if h.attack then list[#list + 1] = h.amount end end)
+  IssueTargetOrder(u, "attack", foe)
+  return list
+end
+
 scene("what is given stays on a unit that turns into another type", function()
   local a, b = spawn("Edem", Player(0), at(0, 0)), spawn("Edem", Player(0), at(0, 300))
   local demon, ring = FourCC("Edmm"), "AId3" -- two Demon Hunters, of whom one is changed
   local function state(u: unit): string
-    return ("armor %.1f, damage %.1f, speed %.0f, pace %.1f, invulnerable %s, ring %d"):format(
+    local worn, safe = GetUnitAbilityLevel(u, FourCC(ring)), tostring(BlzIsUnitInvulnerable(u))
+    return ("armor %.1f, damage %.1f, speed %.0f, pace %.1f, height %.0f, ring %d, safe %s"):format(
       BlzGetUnitArmor(u), get(u, damage), GetUnitMoveSpeed(u), get(u, attackSpeed),
-      tostring(BlzIsUnitInvulnerable(u)), GetUnitAbilityLevel(u, FourCC(ring)))
+      GetUnitFlyHeight(u), worn, safe)
   end
   for _, u in ipairs { a, b } do teach(u, "AEme") end
   local s = run("a while", function()
     give(a, armor, 5)
-    give(a, damage, 10)
+    give(a, damage, 100)
     give(a, speed, 30)
     give(a, attackSpeed, 1)
     give(a, invulnerable, true)
+    give(a, more.height, 150)
     teach(a, ring)
     wait(99)
   end)
@@ -124,9 +139,33 @@ scene("what is given stays on a unit that turns into another type", function()
   wait(0.3)
   local armors, speeds = BlzGetUnitArmor(a) - BlzGetUnitArmor(b), GetUnitMoveSpeed(a)
   check("his armor", close(armors, 8, 0.05), armors)
-  check("his damage", get(a, damage) == get(b, damage) + 10, get(a, damage))
   check("his speed", close(speeds, GetUnitMoveSpeed(b) + 30), speeds)
-  check("and the rest", BlzIsUnitInvulnerable(a) and get(a, attackSpeed) == 2, state(a))
+  check("a number of the map's own", GetUnitFlyHeight(a) == 150, GetUnitFlyHeight(a))
+  check("and the rest", state(a):find("ring 1, safe true") ~= nil, state(a))
+  local ones, others = blows(a), blows(b)
+  wait(6)
+  check("he hits more often", #ones > 1.4 * #others and #others > 2, `{#ones} and {#others}`)
+  check("and by 100 more", ones[1] > 100 and others[1] < 60, `{ones[1]} and {others[1]}`)
   stop(s)
   check("then he is a demon like the other", state(a) == state(b), `{state(a)}, not {state(b)}`)
+end)
+
+scene("a paused unit that turns into another type is still paused", function()
+  local u, other = spawn("ogru", Player(5), at(0, 0)), FourCC("nchg")
+  SetPlayerTechResearched(Player(5), FourCC("Roch"), 1) -- Chaos needs it
+  local s = run("a while", function()
+    give(u, paused, true)
+    UnitAddAbility(u, FourCC("Sca1"))
+    wait(99)
+  end)
+  local function turned(): boolean return GetUnitTypeId(u) == other end
+  race(function() waitUntil(turned) end, function() wait(5) end)
+  check("he is another", turned(), GetObjectName(GetUnitTypeId(u)))
+  wait(0.2)
+  IssuePointOrder(u, "move", 500, 0)
+  wait(0.5)
+  check("and stands", GetUnitX(u) < 10, GetUnitX(u))
+  stop(s)
+  wait(0.5)
+  check("until that ends", GetUnitX(u) > 50, GetUnitX(u))
 end)
