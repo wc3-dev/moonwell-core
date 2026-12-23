@@ -2,7 +2,6 @@
 
 A small core for Warcraft III maps, and a tool, `mw`, that plays your changes while the game runs.
 A map is written in Luau, which is Lua with types. The game is Warcraft III: Reforged 3.0.1.
-This is the whole manual. It stays within 300 lines, and the core within 60 names.
 
 ## Start
 
@@ -28,7 +27,7 @@ and line. What `print` writes shows there too.
 
 `mw play --hidden` opens the game where nothing of it shows, `--classic`, `--reforged` and
 `--definitive` choose the graphics, and a second `mw play` opens the game anew. `mw scene` uses the
-open game, or else opens a hidden one and closes it afterwards. One game is open at a time.
+open game, or opens a hidden one for itself. One game is open at a time: other maps wait for it.
 
 | In a map's folder | |
 |---|---|
@@ -83,8 +82,8 @@ Let it wait for them, or start them with `detach`.
 | `own(thing, remove)` | The same for anything else you make: `own(CreateItem(...), RemoveItem)` |
 | `now()` | Seconds since the map started |
 
-`each` looks at its list again and again, every 0.1 seconds or as often as `every` says. Who comes
-into the list gets a script of their own, which ends when they leave it: an aura, a camp, a burning
+`each` looks at its list every 0.1 seconds, or as often as `every` says. Who comes into it gets a
+script of their own, one each time they come, which ends when they leave: an aura, a camp, a burning
 area. `during` does the same with one thing that holds or not, such as a boss below half his life.
 `race` with one body runs that and waits for it: a wave, a round. It gives 0 if errors ended all.
 
@@ -107,6 +106,7 @@ died(boss):ends()                              -- the running script ends when i
 
 The first argument says to whom, the second by whom: `hit(nil, hero)` is every hit the hero makes,
 `died()` every death. For `wait` and `ends`, a unit that is dead or removed already has died.
+`attack` is true for an attack and false for what a spell or your code does.
 
 A hit is changed in its moments: in `hit` add to `plus` and multiply `times`, in `wound` take from
 `amount`. So a critical strike, a shield and a drain of life do the same whichever came first:
@@ -288,13 +288,13 @@ second after `cast`. An error fails the scene, unless it takes it with `errors()
 
 ## Good to know
 
-- There is one way to do each thing. The game's own timers, triggers and frames, `CreateUnit`,
-  `SetUnitMoveSpeed` and the like are refused, with the name to use instead.
+- Timers, triggers, `CreateUnit` and the like are refused, and you are told what to use instead.
+- The game's table of damage counts: `ATTACK_TYPE_MAGIC` does double to a footman and half to a
+  hero. `ATTACK_TYPE_CHAOS` with `DAMAGE_TYPE_UNIVERSAL` takes just the life that you say.
 - A mistake that the checker is sure of is told and not played. It is sure of more where a type is
   written: `local kills: {[unit]: number} = {}`, `function(who: unit)`.
 - Numbers have 32 bits. A whole number from a sum with fractions shows as `5.0`: use `math.floor`.
 - An error ends its script and what that made. The others go on. A loop that never waits is stopped.
 - A game that is saved and loaded goes on where it was, scripts and frames too.
 - Each save of a file starts the map over. Work on minute twenty with a scene that sets it up.
-- Changes in the game's options are not kept by a game that `mw` opened.
 - Not there yet: autocast spells, and a unit that turns into another type keeps its first code.
