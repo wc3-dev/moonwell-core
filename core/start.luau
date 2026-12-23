@@ -1,8 +1,17 @@
--- Starts the core and then a map's files. Gives a function that does it.
+-- Starts the core. Gives a function that does it and then gives what a map's files can use.
 --
 -- The core's files play among the game's functions as they are, and each `function name` they
 -- define is there for maps. A map's files see these names and the game's functions, with a guard on
 -- those that one computer must not do alone.
+
+export type Setup = {
+  load: (file: string, seen: any) -> () -> any, -- a file of the core, to run with these names
+  tell: (string) -> (), -- where errors and prints go
+  natives: {[string]: string}, -- the names of the game's functions, by what they do
+  spells: any, -- the spells that the open map has: id -> { target, ranks, order }
+  blank: (any) -> (), fit: (unit, any) -> (), -- for spells newer than the open map
+  frames: any, -- frames of code that has ended
+}
 
 -- the core's names that change the game
 local CHANGES = "run detach stop wait waitUntil race each during atEnd own happen give multiply "
@@ -10,25 +19,19 @@ local CHANGES = "run detach stop wait waitUntil race each during atEnd own happe
 -- Lua's own that a map uses as they are
 local LUA = "assert error getmetatable ipairs pcall rawequal rawget rawlen rawset select string "
   .. "table tonumber tostring type utf8"
+-- those that call the map back, where the game drops an error without a word
+local CALLS = "ForGroup ForForce EnumDestructablesInRect EnumItemsInRect"
 local WHY: {[string]: string} = {
   changes = " changes the game, and here only one computer would do it",
   own = " does something, and this may only look: use only()",
   private = " differs from computer to computer: use it in show(), only() or ask()",
 }
 
-export type Setup = {
-  files: {[string]: string}, -- the core's, the map's and their Lua
-  tell: (string) -> (), -- where errors and prints go
-  natives: {[string]: string}, -- the names of the game's functions, by what they do
-  spells: any, -- what the open map holds: code -> { order }
-  frames: any, -- frames of code that has ended
-}
-
 return function(setup: Setup): any
-  local raw, files = _G :: any, setup.files
-  local inner: any, core: any, names: any = {}, {}, {}
+  local raw = _G :: any
+  local inner: any, core: any, names: any, known: any = {}, {}, {}, {}
   inner.tell, inner.spells, inner.frames = setup.tell, setup.spells, setup.frames
-  inner.rawPairs, inner.errors = raw.pairs, {}
+  inner.blank, inner.fit, inner.rawPairs, inner.errors = setup.blank, setup.fit, raw.pairs, {}
   function inner.report(problem: any, where: string): ()
     inner.errors[#inner.errors + 1] = `{problem} (in {where})`
     setup.tell("ERROR " .. inner.errors[#inner.errors])
@@ -46,22 +49,17 @@ return function(setup: Setup): any
     return list, state, first
   end
 
-  local function load(file: string, seen: any): () -> any
-    local code, problem = raw.load(files[file], "=" .. file, "t", seen)
-    return code or error(problem, 0)
-  end
   for name, value in next, raw do core[name] = value end
-  core.inner, core.LOOP, core.ITER = inner, names.LOOP, names.ITER
-  local known = {}
+  core.inner = inner
   for name in next, core do known[name] = true end
   for _, name in ipairs { "scripts", "events", "numbers", "world", "objects", "player" } do
-    load(`core/{name}.luau`, core)()
+    setup.load(`core/{name}.luau`, core)()
   end
 
   ---- the names that a map's files see ----
 
-  local function guard(name: string, act: any, kind: string, native: boolean): any
-    return function(...)
+  local function guard(name: string, act: any, kind: string, native: boolean): ()
+    names[name] = function(...)
       local mode = inner.mode
       local may = kind ~= "private"
       if mode ~= "game" then may = not may or (kind == "own" and mode == "own") end
@@ -77,26 +75,28 @@ return function(setup: Setup): any
   for name in LUA:gmatch("%S+") do names[name] = raw[name] end
   for kind in next, WHY do
     for name in setup.natives[kind]:gmatch("%S+") do
-      if raw[name] then names[name] = guard(name, raw[name], kind, true) end
+      if raw[name] then guard(name, raw[name], kind, true) end
     end
   end
   for name, value in next, core do if not known[name] then names[name] = value end end
-  for name in CHANGES:gmatch("%S+") do names[name] = guard(name, core[name], "changes", false) end
-  names.RemoveUnit = guard("RemoveUnit", inner.remove, "changes", false)
-  names.pairs = inner.pairs
-  -- these call the map back, and the game drops an error there without a word
-  for name in ("ForGroup ForForce EnumDestructablesInRect EnumItemsInRect"):gmatch("%S+") do
-    local function safe(act: any): any
-      return if type(act) == "function" then function() inner.safely(name, act) end else act
+  for name in CHANGES:gmatch("%S+") do guard(name, core[name], "changes", false) end
+  guard("RemoveUnit", inner.remove, "changes", false)
+  for name in CALLS:gmatch("%S+") do
+    names[name] = function(what, a, b)
+      local function safe(act: any): any
+        return if type(act) == "function" then function() inner.safely(name, act) end else act
+      end
+      raw[name](what, safe(a), safe(b))
     end
-    names[name] = function(what, a, b) raw[name](what, safe(a), safe(b)) end
   end
 
-  names.math, names.os = {}, {}
+  names.pairs, names.math, names.os = inner.pairs, {}, {}
   for name, value in next, raw.math do names.math[name] = value end
-  names.math.random = guard("math.random", raw.math.random, "changes", false)
-  for _, name in ipairs { "clock", "date", "time" } do
-    names.os[name] = guard("os." .. name, raw.os[name], "private", false)
+  guard("math.random", raw.math.random, "changes", false)
+  names.math.random = names["math.random"]
+  for name in ("clock date time"):gmatch("%S+") do
+    guard("os." .. name, raw.os[name], "private", false)
+    names.os[name] = names["os." .. name]
   end
   function names.setmetatable(t: any, meta: any): any
     if meta and (meta.__gc or meta.__mode) then error("__gc and __mode differ by computer", 2) end
@@ -107,21 +107,6 @@ return function(setup: Setup): any
     for i = 1, list.n do list[i] = tostring(list[i]) end
     setup.tell(table.concat(list, "\t"))
   end
-
-  ---- the map's files ----
-
-  local kept: any, loading: any = {}, {}
-  local function need(file: string): any
-    if kept[file] ~= nil then return kept[file] end
-    if loading[file] then error(`{file} is needed to load itself`, 3) end
-    if not files[file] then error(`there is no {file}`, 3) end
-    loading[file] = true
-    local value = nil
-    inner.safely(file, function() value = load(file, names)() end)
-    kept[file] = if value == nil then true else value
-    return kept[file]
-  end
-  function names.require(name: string): any return need(`code/{name}.luau`) end
   setmetatable(names, {
     __index = function(_, name)
       if name:find("^gg_") or name:find("^udg_") then return raw[name] end -- the World Editor's
@@ -130,18 +115,10 @@ return function(setup: Setup): any
     __newindex = function(_, name) error(`{name} is not known here: write local {name}`, 2) end,
   })
 
-  local map: any = { core = core, names = names, inner = inner, load = load }
-  function map.stop(): () core.stop(inner.world) end
+  ---- what the tool does with it ----
 
-  ---Loads every file whose name begins so, in the order of their names.
-  function map.need(folder: string): ()
-    local list = {}
-    for file in next, files do
-      if file:sub(1, #folder) == folder and file ~= "code/main.luau" then list[#list + 1] = file end
-    end
-    table.sort(list)
-    for _, file in ipairs(list) do need(file) end
-  end
+  local map: any = { core = core, names = names, inner = inner }
+  function map.stop(): () core.stop(inner.world) end
 
   ---Begins the clock, and plays a function as the map's first script.
   function map.play(name: string, body: () -> ()): any
@@ -154,6 +131,5 @@ return function(setup: Setup): any
     inner.listen()
     return inner.start(name, body, inner.world, true)
   end
-
   return map
 end

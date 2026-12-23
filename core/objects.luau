@@ -82,7 +82,7 @@ local byCode: {[number]: Spell}, taught: {[number]: Stat<unit, boolean>} = {}, {
 function spell(s: Spell): Spell
   local here = inner.spells[s.id] -- what the open map holds of it
   s.code, s.order = if here then FourCC(s.id) else nil, if here then here.order else nil
-  inner.fresh(s) -- the tool finds a place for one that is newer than the open map
+  inner.blank(s) -- the tool finds a place for one that is newer than the open map
   if s.code then byCode[s.code] = s end
   return object("spell", s)
 end

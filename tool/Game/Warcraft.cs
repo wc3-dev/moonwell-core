@@ -1,0 +1,110 @@
+using System.Diagnostics;
+
+namespace Mw.Game;
+
+/// <summary>How a game is opened.</summary>
+public sealed record Look(bool Hidden = false, string? Graphics = null, int Wide = 0, int High = 0);
+
+/// <summary>A Warcraft III with a map open in it.</summary>
+public sealed class Warcraft : IDisposable
+{
+    private readonly Settings _settings;
+    private readonly Job _job;
+    private readonly Stopwatch _open = Stopwatch.StartNew();
+
+    /// <summary>Opens a map and waits until it says that it plays. Gives what it said until then.</summary>
+    public Warcraft(string map, Look look, Action<string> say)
+    {
+        var program = Path.Combine(Paths.Game, "_retail_", "x86_64", "Warcraft III.exe");
+        _settings = new Settings(say);
+        Link = new Link();
+        _open.Restart();
+        var graphics = look.Graphics switch { "classic" => " -hd 0", "reforged" => " -hd 2", _ => "" };
+        _job = new Job(program, $"-launch -nowfpause -windowmode windowedfullscreen{graphics} -loadfile \"{map}\"", look.Hidden);
+        try
+        {
+            for (var next = 0.0; !Link.Hear().Contains("open"); Thread.Sleep(20))
+            {
+                if (_job.Ended) throw new Problem("the game closed as it started");
+                if (Seconds > 150)
+                {
+                    throw new Problem(Holds(map) ? "the map does not start: its script may be broken"
+                        : "the game never opened the map: is Battle.net open and signed in?");
+                }
+
+                if (Seconds < next) continue;
+                next = Seconds + 2;
+                if (look.Wide > 0) _job.Resize(look.Wide, look.High);
+                if (Holds(map)) _job.Press(0x20, 0x39); // the space bar, to go on from the loading screen
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    public Link Link { get; }
+
+    /// <summary>How long ago the game was started.</summary>
+    public double Seconds => _open.Elapsed.TotalSeconds;
+
+    /// <summary>Whether the game is gone, by itself or in a crash.</summary>
+    public bool Ended => _job.Ended || Process.GetProcessesByName("BlizzardError").Length > 0;
+
+    // The game keeps a map open from the moment it reads it.
+    private static bool Holds(string map)
+    {
+        try
+        {
+            using var file = new FileStream(map, FileMode.Open, FileAccess.Read, FileShare.None);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Goes on after the game has paused itself: F10 opens its menu and Escape closes it.</summary>
+    public void Resume()
+    {
+        _job.Press(0x79, 0x44);
+        Thread.Sleep(1000);
+        _job.Press(0x1B, 0x01);
+    }
+
+    /// <summary>Has the game take a picture of itself, and moves it to a file. Gives the file's whole name.</summary>
+    public string Picture(string file)
+    {
+        var folder = Path.Combine(Paths.Documents, "ScreenShots");
+        Directory.CreateDirectory(folder);
+        var before = Directory.GetFiles(folder).ToHashSet();
+        _job.Press(0x2C, 0x137);
+        var (size, waited) = (-1L, Stopwatch.StartNew());
+        while (waited.Elapsed.TotalSeconds < 10)
+        {
+            Thread.Sleep(50);
+            var made = Directory.GetFiles(folder).FirstOrDefault(f => !before.Contains(f));
+            if (made == null) continue;
+            var now = new FileInfo(made).Length;
+            if (now > 0 && now == size)
+            {
+                var to = Path.ChangeExtension(Path.GetFullPath(file), Path.GetExtension(made));
+                File.Move(made, to, true);
+                return to;
+            }
+
+            size = now;
+        }
+
+        throw new Problem("the game took no picture");
+    }
+
+    public void Dispose()
+    {
+        _job?.Dispose();
+        _settings.Dispose();
+    }
+}

@@ -12,7 +12,7 @@ public sealed record Field(string Kind, string Id, string Type, bool Levels, int
         {
             var one = Type switch
             {
-                "int" or "real" or "unreal" or "char" => "number",
+                "int" or "real" or "unreal" => "number",
                 "bool" => "boolean",
                 _ => "string",
             };
@@ -44,6 +44,7 @@ public sealed class Names
             foreach (var name in names.Split(' ', StringSplitOptions.RemoveEmptyEntries)) Instead[name] = use;
         }
 
+        Orders = Data("orders.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Fields = Data("fields.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(' '))
             .Select(f => new Field(f[0], f[1], f[2], f[3] == "1", int.Parse(f[4]), f[5]))
             .GroupBy(f => f.Kind).ToDictionary(g => g.Key, g => g.ToDictionary(f => f.Name));
@@ -59,6 +60,12 @@ public sealed class Names
 
     public Dictionary<string, Dictionary<string, Field>> Fields { get; }
 
+    /// <summary>The types of the game's own functions.</summary>
+    public string Natives => _natives;
+
+    /// <summary>Orders that a spell can be given by, the ones that the game itself uses least first.</summary>
+    public string[] Orders { get; }
+
     private static string FieldsOf(IEnumerable<Field> fields) =>
         string.Join(", ", fields.Select(f => $"{f.Name}: {f.Luau}")) + ", [string]: never";
 
@@ -71,7 +78,10 @@ public sealed class Names
 
     /// <summary>What the core's own files can use.</summary>
     public Definition ForCore(IEnumerable<string> declares) =>
-        new("core", $"{_natives}{_types}declare inner: any\n{string.Join('\n', declares)}\n");
+        new("core", $"{_natives}{_types}{Bare}{string.Join('\n', declares)}\n");
+
+    // what only the core and the tool use
+    private const string Bare = "declare inner: any\ndeclare function load(...: any): (any, string?)\n";
 
     /// <summary>What a map can use, with what the World Editor's script calls its things.</summary>
     public Definition ForMap(IEnumerable<string> declares, string worldEditor)
@@ -102,11 +112,14 @@ public sealed class Names
     {
         if (Instead.TryGetValue(name, out var use))
         {
-            return use == "" ? $"the game's Lua has no {name}" : $"{name} is not for maps: use {use}";
+            return use == "" ? $"there is no {name} in the game's Lua" : $"{name} is not for maps: use {use}";
         }
 
         return _blizzard.Contains(name) ? $"{name} is one of Blizzard.j's: use the game's own function" : null;
     }
+
+    /// <summary>Whether a name of the core's makes object data.</summary>
+    public bool Makes(string name) => name == "spell" || (name.EndsWith("Type") && Fields.ContainsKey(name[..^4]));
 
     /// <summary>The name in a list that is most like a mistyped one, or null.</summary>
     public static string? Like(string name, IEnumerable<string> names)

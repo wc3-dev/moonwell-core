@@ -143,10 +143,20 @@ public static partial class Generate
                 if (!used.Add(kind + label)) label += "_" + id;
                 used.Add(kind + label);
                 var levels = int.TryParse(Cell("repeat"), out var repeat) && repeat > 0 ? 1 : 0;
-                yield return $"{kind} {id} {Cell("type")} {levels} {(Cell("data") is "" ? "0" : Cell("data"))} {label}";
+                var data = Cell("data") is "" ? "0" : Cell("data");
+                yield return $"{kind} {id} {Stored(Cell("type"))} {levels} {data} {label}";
             }
         }
     }
+
+    // What an object file holds: numbers also for most of the game's own kinds of choices.
+    private static string Stored(string type) => type switch
+    {
+        "int" or "real" or "unreal" or "bool" => type,
+        "attackBits" or "channelType" or "deathType" or "defenseTypeInt" or "detectionType" => "int",
+        "spellDetail" or "teamColor" or "techAvail" => "int",
+        _ => type.EndsWith("Flags") ? "int" : "string",
+    };
 
     // "Hit Points Maximum (Base)" becomes hitPointsMaximumBase
     private static string Name(string label)

@@ -13,7 +13,7 @@ public readonly record struct Use(string Name, int Line, bool Written);
 /// where it was. The types go, and so do the forms that Lua 5.3 lacks: <c>+=</c>, <c>continue</c>,
 /// <c>if a then b else c</c> as a value, and a loop straight over a table.
 /// <para>
-/// Two things are added. A loop calls <c>LOOP()</c> on each turn, which stops one that never waits.
+/// Two things are added to a map's files. A loop calls <c>LOOP()</c> on each turn, which stops one that never waits.
 /// And a local that a script shares with a function in it, and that changes, is kept in a small
 /// table: the game saves each function with a copy of its own of such a local, so that a loaded game
 /// would go on with two.
@@ -51,12 +51,14 @@ public sealed class Luau
     private readonly List<string> _declares = [];
     private readonly StringBuilder _out = new();
     private Scope _scope;
+    private readonly bool _bare;
     private int _at, _labels;
     private (int From, int To) _cast; // the tokens of the last type after `::`
 
     private Luau(string file, string source, List<Token> tokens, bool script, HashSet<int> boxes, HashSet<int> wide)
     {
         (_file, _source, _tokens, _boxes, _wide) = (file, source, tokens, boxes, wide);
+        _bare = file.StartsWith("core/") || file.StartsWith("tool/"); // these know what they do
         _scope = new Scope(null, new Function { Module = !script });
     }
 
@@ -147,6 +149,7 @@ public sealed class Luau
         }
 
         _globals.Add(new Use(token.Text, token.Line, written));
+        if (Is(".")) _globals.Add(new Use($"{token.Text}.{Next.Text}", token.Line, false));
     }
 
     private void Inside(Action act, Function? function = null)
@@ -233,7 +236,7 @@ public sealed class Luau
     private void Loop(string first, string last, Action? begin)
     {
         Expect(first);
-        Write(" LOOP();");
+        if (!_bare) Write(" LOOP();");
         var from = _out.Length;
         _loops.Push((first == "repeat" ? -1 : ++_labels, false));
         Inside(() =>
@@ -272,7 +275,7 @@ public sealed class Luau
             Expect("in");
             var from = _out.Length;
             var direct = Now.Text is "ipairs" or "pairs";
-            if (Expressions() == 1 && !direct)
+            if (Expressions() == 1 && !direct && !_bare)
             {
                 var list = Tail(from);
                 Write($" ITER({list})");

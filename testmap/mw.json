@@ -1,0 +1,5 @@
+{
+  "name": "The core's own scenes",
+  "core": "../core",
+  "map": "../new/map.w3x"
+}

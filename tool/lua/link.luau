@@ -1,0 +1,150 @@
+-- Joins the open map to the tool. The tool writes numbered files and the map looks for the next
+-- one, plays the Lua in it, and writes what it has to say into numbered files of its own.
+local mw = ...
+local CARRIER = FourCC("AHbz") -- a file can't give the map a text, but it can set this tooltip
+local asked, said, lines = 1, 1, {} :: {string}
+
+---Says a line to the tool.
+function mw.tell(line: string): () lines[#lines + 1] = line end
+
+-- A file holds what is preloaded, one `call Preload( "..." )` a line. Closing the text and going on
+-- in a comment makes a line of our own of it.
+local function write(): ()
+  if #lines == 0 then return end
+  local text = table.concat(lines, "\n"):gsub("~", "~~"):gsub("\r", ""):gsub("\n", "~n")
+  PreloadGenClear()
+  PreloadGenStart()
+  for at = 1, #text, 200 do Preload("\")\n" .. text:sub(at, at + 199) .. "\n//") end
+  PreloadGenEnd("mw\\out-" .. said .. ".txt")
+  said, lines = said + 1, {}
+end
+
+local function read(): ()
+  Preloader("mw\\in-" .. asked .. ".txt")
+  local number, text = (BlzGetAbilityTooltip(CARRIER, 0) or ""):match("^(%d+)|(.*)$")
+  if tonumber(number) ~= asked then return end
+  asked += 1
+  local act, problem = load(text or "", "=link", "t", _G)
+  local ok = act ~= nil
+  if act then ok, problem = pcall(act, mw) end
+  if not ok then mw.tell(`={asked - 1} ERROR {problem}`) end
+end
+
+---- the World Editor's things, as the World Editor placed them ----
+
+local before: any = nil -- what the players had when the map opened
+
+local function world(): any
+  local w: any = { time = GetFloatGameState(GAME_STATE_TIME_OF_DAY) }
+  for i = 0, 27 do
+    w[i] = {}
+    for _, state in ipairs { PLAYER_STATE_RESOURCE_GOLD, PLAYER_STATE_RESOURCE_LUMBER } do
+      w[i][state] = GetPlayerState(Player(i), state)
+    end
+  end
+  return w
+end
+
+local function putBack(): ()
+  local all, units = CreateGroup(), {} :: {unit}
+  for i = 0, 27 do
+    GroupEnumUnitsOfPlayer(all, Player(i), nil)
+    for at = 0, BlzGroupGetSize(all) - 1 do units[#units + 1] = BlzGroupUnitAt(all, at) end
+    for state, value in next, before[i] do SetPlayerState(Player(i), state, value) end
+  end
+  DestroyGroup(all)
+  for _, u in ipairs(units) do RemoveUnit(u) end
+  local everywhere = GetWorldBounds()
+  EnumItemsInRect(everywhere, nil, function() RemoveItem(GetEnumItem()) end)
+  EnumDestructablesInRect(everywhere, nil, function()
+    local d = GetEnumDestructable()
+    if GetWidgetLife(d) <= 0 then DestructableRestoreLife(d, GetDestructableMaxLife(d), false) end
+  end)
+  RemoveRect(everywhere)
+  SetFloatGameState(GAME_STATE_TIME_OF_DAY, before.time)
+  for _, name in ipairs { "CreateAllItems", "CreateAllUnits" } do
+    local make: any = rawget(_G, name)
+    if make then (make :: any)() end
+  end
+end
+
+---Ends all that plays, and loads the map again as it was when it opened.
+function mw.again(...: string): any
+  if mw.map then
+    mw.map.stop()
+    putBack()
+  end
+  return mw.fresh(...)
+end
+
+---- what the tool asks for ----
+
+---Takes files that have changed. False stands for one that is gone.
+function mw.put(files: any): ()
+  for file, lua in next, files do mw.files[file] = if lua then lua else nil end
+end
+
+local function timed(id: number, act: () -> ()): ()
+  local began = os.clock()
+  act()
+  mw.tell(`={id} {math.floor((os.clock() - began) * 1000)}`)
+end
+
+---Plays the map from its start.
+function mw.play(id: number): ()
+  timed(id, function()
+    local map = mw.again("code/")
+    map.play("main", mw.load("code/main.luau", map.names))
+  end)
+end
+
+-- A value as text that tells a reader what it is.
+local function show(value: any, deep: number): string
+  local kind = type(value)
+  if kind == "string" then return if deep == 0 then value else ("%q"):format(value) end
+  if kind == "userdata" then
+    local name = tostring(value)
+    if name:sub(1, 5) ~= "unit:" then return name end
+    local id = ("%s"):format(string.pack(">I4", GetUnitTypeId(value)))
+    return ("%s (%s) at %.0f, %.0f with %.0f life"):format(
+      GetUnitName(value), id, GetUnitX(value), GetUnitY(value), GetWidgetLife(value))
+  end
+  if kind ~= "table" or deep > 3 then return tostring(value) end
+  local parts, count = {}, 0
+  for key, held in next, value do
+    count += 1
+    if count > 40 then break end
+    local name = if type(key) == "number" then "" else show(key, 0) .. " = "
+    parts[count] = name .. show(held, deep + 1)
+  end
+  return "{ " .. table.concat(parts, ", ") .. " }"
+end
+
+---Runs code as a script of the map, and tells what it returns. What it makes stays.
+function mw.run(id: number, lua: string): ()
+  local map = mw.map
+  local act = load(lua, "=do", "t", map.names) :: any
+  map.inner.start("do", function()
+    local answer = "stopped"
+    map.core.atEnd(function() if answer ~= "" then mw.tell(`={id} {answer}`) end end)
+    local list: any = table.pack(act())
+    for i = 1, list.n do list[i] = show(list[i], 0) end
+    answer = ""
+    mw.tell(`={id} OK {table.concat(list, "\t")}`)
+  end, map.inner.world, true)
+end
+
+function mw.start(): ()
+  before = world()
+  local beat = 0
+  TimerStart(CreateTimer(), 0.05, true, function()
+    beat += 1
+    if beat % 100 == 0 and #lines == 0 then mw.tell(".") end -- the tool sees that the game goes on
+    local ok, problem = pcall(read)
+    if not ok then mw.tell("ERROR " .. tostring(problem)) end
+    if mw.step then mw.step() end
+    write()
+  end)
+  mw.tell("open")
+  if mw.first then mw.play(0) end
+end

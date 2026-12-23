@@ -4,7 +4,7 @@ namespace Mw.Code;
 
 /// <summary>A mistake in a file, told as file:line: message.</summary>
 public sealed class CodeError(string file, int line, string message)
-    : Exception($"{file}:{line}: {message}");
+    : Problem($"{file}:{line}: {message}");
 
 public enum Kind { Name, Keyword, Number, Text, Sign, End }
 
