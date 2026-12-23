@@ -790,8 +790,9 @@ public sealed class Luau
                 else if (Now.Kind == Kind.Text) Take();
                 else
                 {
+                    var format = _tokens[_at - 1].Text == "format"; // its %s takes anything
                     Expect("(");
-                    if (!Is(")")) Expressions();
+                    if (!Is(")")) Expressions(format);
                     Expect(")");
                 }
 

@@ -171,3 +171,4 @@ local shop = { { item = itemType { id = "I000", from = "ratc", name = "Ring" }, 
 local bag: {[ItemType]: number} = {} local ring = itemType { id = "I000", from = "ratc" } bag[ring] = (bag[ring] or 0) + 1
 local grid = {} for x = 1, 3 do grid[x] = {} for y = 1, 3 do grid[x][y] = 0 end end local function put(x, y, who) grid[x][y] = { who = who, team = GetOwningPlayer(who) } end put(1, 1, u) local other = grid[1][1] if other ~= 0 and other.team ~= Player(0) then KillUnit(other.who) end
 local slot = { held = "" } local function take(i) slot.held = { item = i, name = GetItemName(i) } end take(UnitItemInSlot(u, 0)) if slot.held ~= "" then print(slot.held.name) end
+local gold, name = 5, GetUnitName(u) print(("%s has %s gold, %d, %s"):format(name, gold, gold, u)) print(string.format("%s", gold), string.format("%.1f", gold))
