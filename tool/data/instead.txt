@@ -1,0 +1,13 @@
+wait, each or now: CreateTimer DestroyTimer TimerStart TimerGetElapsed TimerGetRemaining TimerGetTimeout PauseTimer ResumeTimer GetExpiredTimer TriggerSleepAction TriggerWaitForSound CreateTimerDialog
+event, died, hit, wound or hurt: CreateTrigger DestroyTrigger ResetTrigger EnableTrigger DisableTrigger TriggerAddAction TriggerRemoveAction TriggerClearActions TriggerAddCondition TriggerRemoveCondition TriggerClearConditions TriggerEvaluate TriggerExecute TriggerExecuteWait Condition Filter And Or Not ExecuteFunc
+spawn: CreateUnit CreateUnitByName CreateUnitAtLoc CreateUnitAtLocByName CreateCorpse
+give or multiply: BlzSetUnitArmor SetUnitMoveSpeed BlzSetUnitBaseDamage SetUnitFlyHeight SetUnitScale PauseUnit BlzPauseUnitEx SetUnitInvulnerable
+hit or wound: BlzSetEventDamage
+show, only or ask: GetLocalPlayer BlzSendSyncData BlzTriggerRegisterPlayerSyncEvent BlzCreateFrame BlzCreateSimpleFrame BlzCreateFrameByType BlzDestroyFrame
+math.random: SetRandomSeed math.randomseed
+run: coroutine
+pairs, or keep a count: next
+require: load loadstring dofile loadfile
+type: typeof
+pcall: xpcall
+: _G _VERSION bit32 buffer collectgarbage debug gcinfo getfenv integer newproxy setfenv vector math.clamp math.cosh math.frexp math.isfinite math.isinf math.isnan math.ldexp math.lerp math.log10 math.map math.noise math.pow math.round math.sign math.sinh math.tanh os.getenv string.split table.clear table.clone table.create table.find table.foreach table.foreachi table.freeze table.getn table.isfrozen table.maxn

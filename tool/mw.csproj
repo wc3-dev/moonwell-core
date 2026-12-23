@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>mw</AssemblyName>
+    <RootNamespace>Mw</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="War3Net.IO.Mpq" Version="6.0.3" />
+    <PackageReference Include="MirrorImaged.Lua" Version="1.0.1" />
+  </ItemGroup>
+
+  <!-- What the tool puts into maps lies beside it, as the files they are. -->
+  <ItemGroup>
+    <None Include="../core/**" LinkBase="core" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../new/**" LinkBase="new" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="lua/**;data/**;checker/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

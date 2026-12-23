@@ -1,0 +1,806 @@
+using System.Text;
+
+namespace Mw.Code;
+
+/// <summary>What was read from one file: its Lua, and what a check or the core wants to know.</summary>
+public sealed record LuaFile(string Lua, IReadOnlyList<Use> Globals, IReadOnlyList<string> Declares);
+
+/// <summary>A name that no local stands for, and whether the file sets it.</summary>
+public readonly record struct Use(string Name, int Line, bool Written);
+
+/// <summary>
+/// Turns Luau into the Lua that the game runs, in one pass that writes as it reads. Every line stays
+/// where it was. The types go, and so do the forms that Lua 5.3 lacks: <c>+=</c>, <c>continue</c>,
+/// <c>if a then b else c</c> as a value, and a loop straight over a table.
+/// <para>
+/// Two things are added. A loop calls <c>LOOP()</c> on each turn, which stops one that never waits.
+/// And a local that a script shares with a function in it, and that changes, is kept in a small
+/// table: the game saves each function with a copy of its own of such a local, so that a loaded game
+/// would go on with two.
+/// </para>
+/// </summary>
+public sealed class Luau
+{
+    // Module: the file's own code. Value: made here for an `if` that is a value.
+    private sealed class Function { public bool Module, Value; }
+
+    private sealed class Local(Function owner, int declared)
+    {
+        public readonly Function Owner = owner;
+        public readonly int Declared = declared;
+        public bool Shared, Changes, Boxed;
+    }
+
+    private sealed class Scope(Scope? up, Function function)
+    {
+        public readonly Scope? Up = up;
+        public readonly Function Function = function;
+        public readonly Dictionary<string, Local> Names = [];
+    }
+
+    // what is known of a value that was just written: where it begins, and how it can be used again
+    private enum Value { Any, True, Path, Call }
+
+    private readonly string _file;
+    private readonly List<Token> _tokens;
+    private readonly string _source;
+    private readonly HashSet<int> _boxes; // the locals to keep in a table, by the token that declares them
+    private readonly HashSet<int> _wide = []; // the value-ifs that need a function, by their token
+    private readonly List<Local> _locals = [];
+    private readonly List<Use> _globals = [];
+    private readonly List<string> _declares = [];
+    private readonly StringBuilder _out = new();
+    private Scope _scope;
+    private int _at, _labels;
+    private (int From, int To) _cast; // the tokens of the last type after `::`
+
+    private Luau(string file, string source, List<Token> tokens, bool script, HashSet<int> boxes, HashSet<int> wide)
+    {
+        (_file, _source, _tokens, _boxes, _wide) = (file, source, tokens, boxes, wide);
+        _scope = new Scope(null, new Function { Module = !script });
+    }
+
+    /// <summary>
+    /// Turns one file into Lua. <paramref name="script"/> says that the file itself runs as a
+    /// script, as <c>main.luau</c> does, so that its own locals can be shared with a waiting one.
+    /// </summary>
+    public static LuaFile Read(string file, string source, bool script = false)
+    {
+        var tokens = Lexer.Read(file, source);
+        var wide = new HashSet<int>();
+        var first = new Luau(file, source, tokens, script, [], wide);
+        first.All();
+        var boxes = first._locals.Where(l => l is { Shared: true, Changes: true, Owner.Module: false });
+        var second = new Luau(file, source, tokens, script, boxes.Select(l => l.Declared).ToHashSet(), wide);
+        second.All();
+        return new LuaFile(second._out.ToString(), second._globals, second._declares);
+    }
+
+    private Token Now => _tokens[_at];
+    private Token Next => _tokens[Math.Min(_at + 1, _tokens.Count - 1)];
+
+    private bool Is(string text) => Now.Kind is Kind.Sign or Kind.Keyword && Now.Text == text;
+
+    private CodeError Wrong(string message) => new(_file, Now.Line, message);
+
+    private void Write(string text) => _out.Append(text);
+
+    private void Take() // writes the token as it is
+    {
+        _out.Append(Now.Before).Append(Now.Text);
+        _at++;
+    }
+
+    private void Drop() // leaves the token out, but for its line breaks
+    {
+        if (Now.Before is not ("" or " ")) _out.Append(Now.Before);
+        _at++;
+    }
+
+    private void Expect(string text)
+    {
+        if (!Is(text)) throw Wrong($"'{text}' expected, not '{Now.Text}'");
+        Take();
+    }
+
+    private bool Accept(string text)
+    {
+        if (!Is(text)) return false;
+        Take();
+        return true;
+    }
+
+    private string Tail(int from) // takes back what was written since
+    {
+        var tail = _out.ToString(from, _out.Length - from);
+        _out.Length = from;
+        return tail;
+    }
+
+    private void All()
+    {
+        Block();
+        if (Now.Kind != Kind.End) throw Wrong($"'{Now.Text}' was not expected");
+        _out.Append(Now.Before);
+    }
+
+    // ---- names ----
+
+    private Local Declare(string name, int token)
+    {
+        var local = new Local(_scope.Function, token) { Boxed = _boxes.Contains(token) };
+        _locals.Add(local);
+        return _scope.Names[name] = local;
+    }
+
+    private void Name(bool written) // writes a name that is used
+    {
+        var token = Now;
+        Take();
+        for (var s = _scope; s != null; s = s.Up)
+        {
+            if (!s.Names.TryGetValue(token.Text, out var local)) continue;
+            local.Shared |= local.Owner != _scope.Function;
+            local.Changes |= written;
+            if (local.Boxed) Write("[1]");
+            return;
+        }
+
+        _globals.Add(new Use(token.Text, token.Line, written));
+    }
+
+    private void Inside(Action act, Function? function = null)
+    {
+        _scope = new Scope(_scope, function ?? _scope.Function);
+        act();
+        _scope = _scope.Up!;
+    }
+
+    // ---- statements ----
+
+    private void Block()
+    {
+        while (Now.Kind != Kind.End && !Is("end") && !Is("else") && !Is("elseif") && !Is("until"))
+        {
+            var last = Is("return");
+            Statement();
+            Accept(";");
+            if (last) break;
+        }
+    }
+
+    private void Statement()
+    {
+        while (Is("@"))
+        {
+            Drop();
+            Drop();
+        }
+
+        if (Now.Kind == Kind.Name)
+        {
+            if (Now.Text is "type" or "export" && Next.Kind == Kind.Name) TypeStatement();
+            else if (Now.Text == "continue" && !Continues()) Continue();
+            else Assignment();
+            return;
+        }
+
+        switch (Now.Text)
+        {
+            case "local": LocalStatement(); break;
+            case "function": FunctionStatement(); break;
+            case "if": If(); break;
+            case "while":
+                Take();
+                Expression();
+                Loop("do", "end", null);
+                break;
+            case "for": For(); break;
+            case "repeat": Loop("repeat", "until", null); break;
+            case "do":
+                Take();
+                Inside(Block);
+                Expect("end");
+                break;
+            case "return":
+                Take();
+                if (!Is(";") && !Is("end") && !Is("else") && !Is("elseif") && !Is("until") && Now.Kind != Kind.End)
+                {
+                    Expressions();
+                }
+
+                break;
+            case "break": Take(); break;
+            case ";": Take(); break;
+            default: Assignment(); break;
+        }
+    }
+
+    private bool Continues() => Next.Text is "=" or "." or "[" or "(" or ":" or "," or "{" || Next.Kind == Kind.Text;
+
+    private readonly Stack<(int Label, bool Used)> _loops = new();
+
+    private void Continue()
+    {
+        if (!_loops.TryPop(out var loop)) throw Wrong("continue is only for loops");
+        if (loop.Label < 0) throw Wrong("continue can't be used in a repeat loop here: use while");
+        _loops.Push(loop with { Used = true });
+        Drop();
+        Write($" goto next{loop.Label}");
+    }
+
+    // The body of a loop, from its first word to its last.
+    private void Loop(string first, string last, Action? begin)
+    {
+        Expect(first);
+        Write(" LOOP();");
+        var from = _out.Length;
+        _loops.Push((first == "repeat" ? -1 : ++_labels, false));
+        Inside(() =>
+        {
+            begin?.Invoke();
+            Block();
+            if (_loops.Pop() is { Used: true } loop)
+            {
+                var body = Tail(from);
+                Write($" do{body} end ::next{loop.Label}::");
+            }
+
+            Expect(last);
+            if (last == "until") Expression();
+        });
+    }
+
+    private void For()
+    {
+        Take();
+        var names = new List<(string Name, int Token)>();
+        do
+        {
+            names.Add((Now.Text, _at));
+            Take();
+            Annotation();
+        }
+        while (Accept(","));
+
+        if (Accept("="))
+        {
+            Expressions();
+        }
+        else
+        {
+            Expect("in");
+            var from = _out.Length;
+            var direct = Now.Text is "ipairs" or "pairs";
+            if (Expressions() == 1 && !direct)
+            {
+                var list = Tail(from);
+                Write($" ITER({list})");
+            }
+        }
+
+        Loop("do", "end", () => names.ForEach(n => Box(n.Name, n.Token, true)));
+    }
+
+    private void Box(string name, int token, bool local)
+    {
+        if (Declare(name, token).Boxed) Write($" {(local ? "local " : "")}{name} = {{ {name} }};");
+    }
+
+    private void If()
+    {
+        Take();
+        Expression();
+        Expect("then");
+        Inside(Block);
+        while (Is("elseif"))
+        {
+            Take();
+            Expression();
+            Expect("then");
+            Inside(Block);
+        }
+
+        if (Accept("else")) Inside(Block);
+        Expect("end");
+    }
+
+    private void LocalStatement()
+    {
+        Take();
+        if (Is("function"))
+        {
+            var (name, token) = (Next.Text, _at + 1);
+            if (Declare(name, token).Boxed)
+            {
+                Drop();
+                Drop();
+                Write($" {name} = {{}}; {name}[1] = function");
+            }
+            else
+            {
+                Take();
+                Take();
+            }
+
+            Body(false);
+            return;
+        }
+
+        var names = new List<(string Name, int Token)>();
+        do
+        {
+            names.Add((Now.Text, _at));
+            if (Now.Kind != Kind.Name) throw Wrong($"a name expected, not '{Now.Text}'");
+            Take();
+            Annotation();
+        }
+        while (Accept(","));
+
+        var from = _out.Length;
+        var given = Accept("=") ? Expressions() : 0;
+        if (names.Count == 1 && Declare(names[0].Name, names[0].Token).Boxed)
+        {
+            var value = Tail(from);
+            Write(given > 0 ? $" = {{{value[(value.IndexOf('=') + 1)..]} }}" : " = {}");
+        }
+        else if (names.Count > 1)
+        {
+            foreach (var (name, token) in names.Where(n => !_boxes.Contains(n.Token))) Declare(name, token);
+            var boxed = names.Where(n => _boxes.Contains(n.Token)).ToList();
+            if (boxed.Count > 0) Write(";");
+            boxed.ForEach(n => Box(n.Name, n.Token, false));
+        }
+    }
+
+    private void FunctionStatement()
+    {
+        Take();
+        var (first, name, top, from) = (_at, Now.Text, _scope.Up == null, _out.Length);
+        var alone = Next.Text is not ("." or ":");
+        Name(alone);
+        var self = false;
+        while (Is(".") || Is(":"))
+        {
+            self = Is(":");
+            Take();
+            Take();
+        }
+
+        var path = Tail(from);
+        if (path.Contains('[')) // a local in a table: function a[1].b() is not Lua
+        {
+            _out.Length -= "function".Length;
+            path = $"{path.TrimStart().Replace(':', '.')} = function";
+        }
+
+        Write(path);
+        var body = Body(self, self && path.Contains('['));
+        if (top && alone) _declares.Add($"declare function {name}{Source(first + 1, body)}");
+    }
+
+    private string Source(int from, int to) => _source[_tokens[from].At.._tokens[to - 1].EndsAt];
+
+    // From the parameters of a function to its end. Gives the token its code begins with.
+    private int Body(bool self, bool written = false)
+    {
+        var begins = 0;
+        if (Is("<")) SkipAngles();
+        Expect("(");
+        if (written) Write(Is(")") ? "self" : "self,");
+        Inside(() =>
+        {
+            var names = new List<(string Name, int Token)>();
+            if (self) Declare("self", -1);
+            while (!Is(")"))
+            {
+                if (Now.Kind == Kind.Name) names.Add((Now.Text, _at));
+                else if (!Is("...")) throw Wrong($"a parameter expected, not '{Now.Text}'");
+                Take();
+                Annotation();
+                if (!Accept(",")) break;
+            }
+
+            Expect(")");
+            Annotation();
+            begins = _at;
+            foreach (var (name, token) in names) Box(name, token, false);
+            var loops = _loops.ToArray();
+            _loops.Clear();
+            Block();
+            foreach (var loop in loops.Reverse()) _loops.Push(loop);
+            Expect("end");
+        }, new Function());
+        return begins;
+    }
+
+    // x = 1, a.b, c[1] = f(), x += 1 and f(x)
+    private void Assignment()
+    {
+        var (from, first, start) = (_out.Length, _at, _globals.Count);
+        var kind = Suffixed(true, out var target);
+        if (Now.Kind == Kind.Sign && Now.Text is "+=" or "-=" or "*=" or "/=" or "//=" or "%=" or "^=" or "..=")
+        {
+            if (kind != Value.Path && target.Key == null) throw Wrong("nothing to change here");
+            var sign = Now.Text[..^1];
+            var place = Tail(from);
+            var gap = place[..(place.Length - place.TrimStart().Length)];
+            Drop();
+            if (kind == Value.Path)
+            {
+                Write($"{place} = {gap.Replace("\n", "")}{Flat(place)} {sign} (");
+                Expression();
+                Write(");");
+            }
+            else // what comes before the last part is worked out only once
+            {
+                Write($"{gap}do local T_, K_ = {target.Owner!.TrimStart()}, {target.Key}; T_[K_] = T_[K_] {sign} (");
+                Expression();
+                Write(") end");
+            }
+
+            return;
+        }
+
+        if (!Is("=") && !Is(","))
+        {
+            if (kind != Value.Call) throw Wrong($"'{Now.Text}' was not expected");
+            return;
+        }
+
+        while (Accept(",")) Suffixed(true, out _);
+        Expect("=");
+        _cast = default;
+        Expressions();
+        var alone = _tokens[first + 1].Text == "=" && _globals.Count > start && _globals[start].Written;
+        if (_scope.Up == null && alone && _cast.To == _at && _cast.To > 0)
+        {
+            _declares.Add($"declare {_tokens[first].Text}: {Source(_cast.From, _cast.To)}");
+        }
+    }
+
+    private static string Flat(string place) => place.Replace("\n", "").Trim();
+
+    // ---- values ----
+
+    private int Expressions()
+    {
+        var count = 0;
+        do
+        {
+            Expression();
+            count++;
+        }
+        while (Accept(","));
+
+        return count;
+    }
+
+    private static int Strength(string sign) => sign switch
+    {
+        "or" => 1,
+        "and" => 2,
+        "<" or ">" or "<=" or ">=" or "~=" or "==" => 3,
+        ".." => 9,
+        "+" or "-" => 10,
+        "*" or "/" or "//" or "%" => 11,
+        "^" => 14,
+        _ => 0,
+    };
+
+    private Value Expression(int least = 0)
+    {
+        Value value;
+        if (Is("not") || Is("-") || Is("#"))
+        {
+            var not = Is("not");
+            Take();
+            Expression(12);
+            value = not ? Value.Any : Value.True;
+        }
+        else
+        {
+            value = Simple();
+        }
+
+        while (Now.Kind is Kind.Sign or Kind.Keyword && Strength(Now.Text) is var strength and > 0 && strength > least)
+        {
+            var sign = Now.Text;
+            Take();
+            Expression(sign is ".." or "^" ? strength - 1 : strength);
+            value = strength >= 9 ? Value.True : Value.Any;
+        }
+
+        return value;
+    }
+
+    private Value Simple()
+    {
+        Value value;
+        if (Now.Kind is Kind.Number or Kind.Text || Is("true"))
+        {
+            Take();
+            value = Value.True;
+        }
+        else if (Is("nil") || Is("false") || Is("..."))
+        {
+            if (Is("...") && _scope.Function.Value) throw Wrong("... can't be used here: put it in a local");
+            Take();
+            value = Value.Any;
+        }
+        else if (Is("{"))
+        {
+            Table();
+            value = Value.True;
+        }
+        else if (Is("function"))
+        {
+            Take();
+            Body(false);
+            value = Value.True;
+        }
+        else if (Is("if"))
+        {
+            value = IfValue();
+        }
+        else
+        {
+            value = Suffixed(false, out _);
+        }
+
+        while (Is("::"))
+        {
+            Drop();
+            var from = _at;
+            SkipType();
+            _cast = (from, _at);
+        }
+
+        return value;
+    }
+
+    // if a then b else c: `a and b or c` when b is surely something, else a function that is called
+    private Value IfValue()
+    {
+        var token = _at;
+        var (from, globals, locals) = (_out.Length, _globals.Count, _locals.Count);
+        var function = _wide.Contains(token);
+        var sure = true;
+
+        void Parts()
+        {
+            Drop();
+            while (true)
+            {
+                Write(function ? " if" : "");
+                Expression();
+                if (!Is("then")) throw Wrong($"'then' expected, not '{Now.Text}'");
+                Drop();
+                Write(function ? " then return (" : " and");
+                sure &= Expression() == Value.True;
+                Write(function ? ")" : " or");
+                if (Is("else")) break;
+                if (!Is("elseif")) throw Wrong($"'else' expected, not '{Now.Text}'");
+                Drop();
+                Write(function ? " end" : "");
+            }
+
+            Drop();
+            Write(function ? " else return (" : "");
+            Expression();
+            Write(function ? ")" : "");
+        }
+
+        if (!function)
+        {
+            Write(" (");
+            Parts();
+            Write(")");
+            if (sure) return Value.Any;
+            _wide.Add(token); // read it again, as a function
+            _out.Length = from;
+            _at = token;
+            _globals.RemoveRange(globals, _globals.Count - globals);
+            _locals.RemoveRange(locals, _locals.Count - locals);
+            function = true;
+        }
+
+        Write(" (function()");
+        Inside(Parts, new Function { Value = true });
+        Write(" end end)()");
+        return Value.Any;
+    }
+
+    private void Table()
+    {
+        Expect("{");
+        while (!Is("}"))
+        {
+            if (Is("["))
+            {
+                Take();
+                Expression();
+                Expect("]");
+                Expect("=");
+            }
+            else if (Now.Kind == Kind.Name && Next.Text == "=")
+            {
+                Take();
+                Take();
+            }
+
+            Expression();
+            if (!Accept(",") && !Accept(";")) break;
+        }
+
+        Expect("}");
+    }
+
+    // A name or a value in parentheses, and what follows it: .name [key] (arguments) :method(...)
+    private Value Suffixed(bool target, out (string? Owner, string? Key) parts)
+    {
+        var from = _out.Length;
+        parts = default;
+        var kind = Value.Path;
+        if (Is("("))
+        {
+            Take();
+            Expression();
+            Expect(")");
+            kind = Value.Any;
+        }
+        else if (Now.Kind == Kind.Name)
+        {
+            // a name that is set: the only word before `=`, `,` or a change such as `+=`
+            Name(target && Next.Kind == Kind.Sign && Next.Text is "=" or "," or "+=" or "-=" or "*=" or "/=" or "//=" or "%=" or "^=" or "..=" && target);
+        }
+        else
+        {
+            throw Wrong($"'{Now.Text}' was not expected");
+        }
+
+        while (true)
+        {
+            if (Is("."))
+            {
+                var owner = target ? _out.ToString(from, _out.Length - from) : null;
+                Take();
+                parts = (owner, $"\"{Now.Text}\"");
+                Take();
+                if (kind == Value.Call) kind = Value.Any;
+            }
+            else if (Is("["))
+            {
+                var owner = target ? _out.ToString(from, _out.Length - from) : null;
+                Take();
+                var key = _out.Length;
+                var plain = Now.Kind is Kind.Name or Kind.Number or Kind.Text && Next.Text == "]";
+                Expression();
+                parts = (owner, target ? _out.ToString(key, _out.Length - key) : "");
+                Expect("]");
+                if (kind == Value.Call || !plain) kind = Value.Any;
+            }
+            else if (Is("(") || Is("{") || Now.Kind == Kind.Text || (Is(":") && Next.Kind == Kind.Name))
+            {
+                if (Is(":"))
+                {
+                    Take();
+                    Take();
+                }
+
+                if (Is("{")) Table();
+                else if (Now.Kind == Kind.Text) Take();
+                else
+                {
+                    Expect("(");
+                    if (!Is(")")) Expressions();
+                    Expect(")");
+                }
+
+                kind = Value.Call;
+                parts = default;
+            }
+            else
+            {
+                return kind;
+            }
+        }
+    }
+
+    // ---- types: read, and left out ----
+
+    private void Annotation()
+    {
+        if (!Is(":")) return;
+        Drop();
+        SkipType();
+    }
+
+    private void TypeStatement()
+    {
+        var exported = Now.Text == "export";
+        var from = _at;
+        if (exported) Drop();
+        Drop();
+        Drop();
+        if (Is("<")) SkipAngles();
+        if (!Is("=")) throw Wrong($"'=' expected, not '{Now.Text}'");
+        Drop();
+        SkipType();
+        _declares.Add((exported ? "" : "export ") + Source(from, _at));
+    }
+
+    private void SkipAngles()
+    {
+        Drop();
+        var depth = 1;
+        for (; depth > 0; Drop())
+        {
+            if (Now.Kind == Kind.End) throw Wrong("a type that never ends");
+            depth += Is("<") ? 1 : Is(">") ? -1 : 0;
+        }
+    }
+
+    private void SkipPair(string open, string close)
+    {
+        for (var depth = 0; ; )
+        {
+            if (Now.Kind == Kind.End) throw Wrong("a type that never ends");
+            depth += Is(open) ? 1 : Is(close) ? -1 : 0;
+            Drop();
+            if (depth == 0) return;
+        }
+    }
+
+    private void SkipType()
+    {
+        if (Is("|") || Is("&")) Drop();
+        while (true)
+        {
+            if (Is("<")) SkipAngles();
+            if (Is("..."))
+            {
+                Drop();
+                SkipType();
+                return;
+            }
+
+            if (Is("("))
+            {
+                SkipPair("(", ")");
+                if (Is("->"))
+                {
+                    Drop();
+                    SkipType();
+                    return;
+                }
+            }
+            else if (Is("{"))
+            {
+                SkipPair("{", "}");
+            }
+            else if (Now.Kind is Kind.Name or Kind.Text or Kind.Keyword)
+            {
+                var type = Now.Text;
+                Drop();
+                if (type == "typeof" && Is("(")) SkipPair("(", ")");
+                while (Is("."))
+                {
+                    Drop();
+                    Drop();
+                }
+
+                if (Is("<")) SkipAngles();
+                if (Is("...")) Drop();
+            }
+            else
+            {
+                throw Wrong($"a type expected, not '{Now.Text}'");
+            }
+
+            while (Is("?")) Drop();
+            if (!Is("|") && !Is("&")) return;
+            Drop();
+        }
+    }
+}

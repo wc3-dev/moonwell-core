@@ -1,0 +1,191 @@
+using MirrorImaged.Lua;
+using Mw.Code;
+using Xunit;
+
+namespace Mw.Tests;
+
+/// <summary>Luau read by the tool and run in the Lua that the game has.</summary>
+public sealed class LuauTests
+{
+    private const string Around = """
+        said = {}
+        function print(...)
+          local t = table.pack(...)
+          for i = 1, t.n do t[i] = tostring(t[i]) end
+          said[#said + 1] = table.concat(t, " ")
+        end
+        turns = 0
+        function LOOP() turns = turns + 1 end
+        function ITER(t, s, k) if type(t) == "table" then return next, t, nil end return t, s, k end
+        """;
+
+    private static string Play(string luau, bool script = false)
+    {
+        using var lua = new LuaState();
+        lua.Run(Around, "around");
+        lua.Run(Luau.Read("test.luau", luau, script).Lua, "test.luau");
+        return (string)lua.Run("return table.concat(said, '|')", "said")[0]!;
+    }
+
+    [Theory]
+    // types go
+    [InlineData("local x: number, y: string? = 1, nil print(x, y)", "1 nil")]
+    [InlineData("local function f<T>(a: T, ...: number): (T, number) return a, select('#', ...) end print(f('a', 1, 2))", "a 2")]
+    [InlineData("type A<T> = { x: number, [string]: never } & (B | { T })\nexport type B = 'a' | 'b'\nprint(1)", "1")]
+    [InlineData("type F = <T>(name: string, more: ...T) -> (number, string)\ntype G = typeof(print(1))\nprint(2)", "2")]
+    [InlineData("local a = (5 :: any) :: number print(a + 1 :: number)", "6")]
+    [InlineData("local f: (number) -> () = function(n: number): () print(n) end f(3)", "3")]
+    [InlineData("local type = 5 print(type)", "5")]
+    [InlineData("function g(a: { read x: number }?): number return 1 end print(g())", "1")]
+    // forms that Lua lacks
+    [InlineData("local x = 1 x += 2 x *= 3 x -= 1 x /= 2 x //= 3 x ^= 2 x %= 5 print(x)", "1.0")]
+    [InlineData("local s = 'a' s ..= 'b' .. 'c' print(s)", "abc")]
+    [InlineData("local t = { a = { b = 1 } } t.a.b += 1 t['a'].b += 1 print(t.a.b)", "3")]
+    [InlineData("local n, t = 0, { 5, 5 } local function i() n += 1 return n end t[i()] += 1 print(n, t[1], t[2])", "1 6 5")]
+    [InlineData("local t = { 1, 2 } local i = 1 t[i] += 10 print(t[1])", "11")]
+    [InlineData("local x = 5 x += 1\n(print or error)(x)", "6")]
+    [InlineData("for i = 1, 4 do if i % 2 == 0 then continue end print(i) end", "1|3")]
+    [InlineData("local i = 0 while i < 4 do i += 1 local odd = i % 2 == 1 if odd then continue end print(i) end", "2|4")]
+    [InlineData("for i = 1, 2 do for j = 1, 3 do if j == 2 then continue end if j == 3 then break end print(i, j) end end", "1 1|2 1")]
+    [InlineData("for i = 1, 2 do local f = function() for j = 1, 2 do if j == 1 then continue end print(i, j) end end f() end", "1 2|2 2")]
+    [InlineData("local continue = 3 continue = 4 print(continue)", "4")]
+    [InlineData("for _, v in { 'a', 'b' } do print(v) end", "a|b")]
+    [InlineData("for i, v in ipairs({ 7, 8 }) do print(i, v) end", "1 7|2 8")]
+    [InlineData("for w in ('a b'):gmatch('%a') do print(w) end", "a|b")]
+    [InlineData("for k in next, { 9 } do print(k) end", "1")]
+    // an if that is a value
+    [InlineData("print(if true then 1 else 2, if false then 1 else 2)", "1 2")]
+    [InlineData("local a = nil print(if true then a else 2, if true then false else 3)", "nil false")]
+    [InlineData("for i = 1, 3 do print(if i == 1 then 'one' elseif i == 2 then nil else i) end", "one|nil|3")]
+    [InlineData("local function two() return 1, 2 end print(if true then two() else 3)", "1")]
+    [InlineData("local n = 1 n = if n > 0 then n else 2 n += 1 print(n)", "2")]
+    [InlineData("print((if false then { 1 } else { 2, 3 })[1])", "2")]
+    [InlineData("local x = if true then if false then nil else 5 else 6 print(x)", "5")]
+    // texts with values
+    [InlineData("local a, b = 1, 'x' print(`{a} and {b}`, `none`, ``)", "1 and x none ")]
+    [InlineData("print(`{ ({ a = 'in' }).a } \\{ \\` \" \\\\ {`{1}{2}`}`)", "in { ` \" \\ 12")]
+    [InlineData("print((`ab{1}`):upper(), #`abc`)", "AB1 3")]
+    // numbers
+    [InlineData("print(1_000, 0b101, 0xFF, 1e2, 7 // 2, 2 ^ 2, 1.5)", "1000 5 255 100.0 3 4.0 1.5")]
+    [InlineData("print(-2 ^ 2, not nil == true, 1 .. 2, 2 ^ 3 ^ 2, #'ab' + 1)", "-4.0 true 12 512.0 3")]
+    // calls
+    [InlineData("local t = { f = function(self, x) return x end } print(t:f 'a', t:f { 1 }[1], t.f(t, 2))", "a 1 2")]
+    [InlineData("local t = {} function t.a() return 1 end function t:b() return self == t end print(t.a(), t:b())", "1 true")]
+    [InlineData("local t = { 1, 2; 3, x = 4, [5] = 6 } print(#{ 1, 2; 3 }, t.x, t[5])", "3 4 6")]
+    [InlineData("print([[a\nb]], [==[ ]] ]==]) --[[ no\n ]] --[=[ ]] ]=]\nprint 'end' -- x", "a\nb  ]] |end")]
+    [InlineData("repeat local x = 1 until x == 1 do local y = 2 print(y) end", "2")]
+    [InlineData("local a, b, c = (function(...) return ... end)(1, 2, 3) print(a, b, c)", "1 2 3")]
+    [InlineData("@native local function f() return 1 end print(f());;", "1")]
+    public void MeansWhatLuauMeans(string luau, string said) => Assert.Equal(said, Play(luau));
+
+    [Theory]
+    [InlineData("local n = 0 local f = function() n += 1 return n end f() f() print(n)")]
+    [InlineData("local n local function f() n = (n or 0) + 1 end f() f() print(n)")]
+    [InlineData("local a, n = 1, 0 local f = function() n += a end f() f() print(n)")]
+    [InlineData("local function g(n) local f = function() n += 1 end f() f() print(n) end g(0)")]
+    [InlineData("for n = 0, 0 do local f = function() n += 1 end f() f() print(n) end")]
+    [InlineData("local t = { x = 0 } local f = function() t = { x = t.x + 1 } end f() f() print(t.x)")]
+    [InlineData("local n = 0 local f = function() n = if n == 0 then 1 else 2 end f() f() print(n)")]
+    [InlineData("local f f = function(n) return if n == 0 then 2 else f(n - 1) end print(f(3))")]
+    [InlineData("local function f() return 1 end local g = function() f = function() return 2 end end g() print(f())")]
+    [InlineData("local f = nil function f() return 2 end local g = function() return f end g() print(f())")]
+    [InlineData("local t = nil local g = function() t = {} end g() function t:f() return self end print(#{ t:f(), 1 })")]
+    public void ASharedLocalThatChangesStaysOne(string luau)
+    {
+        Assert.Equal("2", Play(luau));
+        Assert.Equal("2", Play(luau, script: true));
+        Assert.Contains("[1]", Luau.Read("test.luau", luau, true).Lua);
+    }
+
+    [Fact]
+    public void WhatIsNotSharedOrDoesNotChangeStaysPlain()
+    {
+        const string Code = "local a, b = 1, 0 b += 1 local f = function() return a end print(f(), b)";
+        Assert.DoesNotContain("[1]", Luau.Read("test.luau", Code, true).Lua);
+        const string Module = "local n = 0 function up() n += 1 end";
+        Assert.DoesNotContain("[1]", Luau.Read("test.luau", Module).Lua);
+        Assert.Contains("[1]", Luau.Read("test.luau", Module, true).Lua);
+    }
+
+    [Fact]
+    public void EveryLineStaysWhereItWas()
+    {
+        const string Code = """
+            --!strict
+            type A = {
+              x: number, -- a comment
+            }
+            local a: {
+              number
+            } = { 1,
+              2 }
+            --[[ two
+            lines ]]
+            local s = if a
+              then nil
+              else "x"
+            for _, v in
+              a do
+              if v == 1 then continue end
+              a[1]
+                += 1
+            end
+            local n = 0
+            local f = function()
+              n = n +
+                1
+            end
+            f(
+            )
+            error("here")
+            """;
+        var lua = Luau.Read("test.luau", Code, true).Lua;
+        Assert.Equal(Code.Split('\n').Length, lua.Split('\n').Length);
+        Assert.Equal("test.luau:27: here", Assert.Throws<MirrorImaged.LuaException>(() => Play(Code)).Message.Split('\n')[0]);
+    }
+
+    [Fact]
+    public void ALoopSaysThatItTurns()
+    {
+        using var lua = new LuaState();
+        lua.Run(Around, "around");
+        const string Code = "local i = 0 for _ = 1, 3 do end while i < 2 do i += 1 end repeat i += 1 until i > 4";
+        lua.Run(Luau.Read("test.luau", Code).Lua, "test.luau");
+        Assert.Equal(8, Convert.ToInt32(lua["turns"]));
+    }
+
+    [Theory]
+    [InlineData("local x = = 1", "test.luau:1: '=' was not expected")]
+    [InlineData("print(1)\nif x then", "test.luau:2: 'end' expected, not ''")]
+    [InlineData("local s = `a {1", "test.luau:1: ')' expected, not ''")]
+    [InlineData("local s = 'a", "test.luau:1: a text that never ends")]
+    [InlineData("repeat continue until true", "test.luau:1: continue can't be used in a repeat loop here: use while")]
+    [InlineData("f() += 1", "test.luau:1: nothing to change here")]
+    public void AMistakeIsToldWithItsLine(string luau, string told) =>
+        Assert.Equal(told, Assert.Throws<CodeError>(() => Luau.Read("test.luau", luau)).Message);
+
+    [Fact]
+    public void WhatAFileDefinesIsDeclared()
+    {
+        var read = Luau.Read("core.luau", """
+            export type P = { x: number }
+            type Own<T> = T?
+            function run(name: string,
+              body: () -> ()): P return { x = 1 } end
+            armor = { base = 0 } :: Stat<unit, number>
+            function own<T>(a: T, ...: any): (T, number) return a, 1 end
+            local function hidden() end
+            x.y = 1 :: any
+            """);
+        Assert.Equal(
+            [
+                "export type P = { x: number }",
+                "export type Own<T> = T?",
+                "declare function run(name: string,\n  body: () -> ()): P",
+                "declare armor: Stat<unit, number>",
+                "declare function own<T>(a: T, ...: any): (T, number)",
+            ],
+            read.Declares);
+        Assert.Contains(new Use("run", 3, true), read.Globals);
+    }
+}

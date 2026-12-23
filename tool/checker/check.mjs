@@ -1,0 +1,21 @@
+// Luau's own type checker, kept open for the tool: one line of JSON in, one line out.
+import { createInterface } from 'node:readline'
+import { WasmAnalysis } from './luau_analysis.js'
+
+const luau = new WasmAnalysis('strict', false, [], 300, 1000)
+
+function answer({ define = [], set = [], drop = [], check = [] }) {
+  for (const { names, text } of define) luau.addDefinition(names, text, names)
+  for (const { module, text, names } of set) luau.setModule(module, text, 'module', names)
+  for (const module of drop) luau.deleteModule(module)
+  const found = check.length ? luau.checkModules(check) : []
+  return found.flatMap(f => f.result.diagnostics).filter(d => d.kind !== 'lint').map(d => ({
+    module: d.module, line: d.location.begin.line + 1, column: d.location.begin.column, message: d.message,
+  }))
+}
+
+for await (const line of createInterface({ input: process.stdin })) {
+  let said
+  try { said = { problems: answer(JSON.parse(line)) } } catch (e) { said = { error: String(e.message ?? e) } }
+  process.stdout.write(JSON.stringify(said) + '\n')
+}
