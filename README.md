@@ -12,7 +12,7 @@ end)
 Whoever comes near the campfire gets three armor and a glow, and loses both on leaving. A map is
 made of such scripts: what one makes or changes belongs to it and is gone when it ends.
 
-- Save a file, and the open game plays it within a quarter of a second.
+- Save a file, and the open game plays it: in about 0.2 seconds, or up to 0.5 in a very large map.
 - A mistake is told with its file and line before it is played.
 - Scenes play small situations in the real game and say what does not hold.
 - What makes players of a network game drift apart is refused, and `mw twin` looks for the rest.

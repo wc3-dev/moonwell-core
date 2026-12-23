@@ -101,8 +101,8 @@ died(boss):ends()                              -- the running script ends when i
 |---|---|---|
 | `died(unit?, by?)` | a unit dies | `unit`, `killer` |
 | `hit(unit?, by?)` | a unit is about to be hurt | `target source attack amount plus times` |
-| `wound(unit?, by?)` | armor has taken its part | `target source attack amount` |
-| `hurt(unit?, by?)` | the unit has lost the life | the same, only to read |
+| `wound(unit?, by?)` | armor has taken its part of `amount` | `target source attack amount` |
+| `hurt(unit?, by?)` | the unit has lost `amount` life | the same, only to read |
 
 The first argument says to whom, the second by whom: `hit(nil, hero)` is every hit the hero makes,
 `died()` every death. For `wait` and `ends`, a unit that is dead or removed already has died.
