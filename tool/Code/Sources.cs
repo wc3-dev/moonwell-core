@@ -15,7 +15,8 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         public DateTime Time;
         public string Text = "";
         public LuaFile? Read;
-        public Problem? Wrong;
+        public Problem? Wrong; // it can't be read
+        public List<(int Line, string Text)> Told = []; // what else is wrong with it
     }
 
     // what the tool gives to scenes, beside the core's names
@@ -31,6 +32,8 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
     private readonly HashSet<string> _unchecked = []; // changed since Problems
     private readonly List<string> _gone = []; // files that the checker still knows
     private Checker? _checker;
+    private Task<List<Found>>? _late; // the checker's answer about the files that use changed ones
+    private List<Source> _users = []; // those files
     private string _defined = "";
     private List<string> _known = [], _fields = [];
 
@@ -81,7 +84,8 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
             if (text == null) continue;
             gone.Remove(found.File);
             source ??= found;
-            source.Time = time;
+            // one that was just written can change again without another time
+            source.Time = DateTime.UtcNow - time < TimeSpan.FromSeconds(1) ? default : time;
             if (known && source.Text == text) continue;
             _all[source.File] = source;
             (source.Text, source.Wrong, changed) = (text, null, true);
@@ -117,8 +121,12 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         return taken;
     }
 
-    /// <summary>What is wrong with the files, as file:line: message.</summary>
-    public List<string> Problems()
+    /// <summary>
+    /// What is wrong with the files, as file:line: message. In a very large map it can take seconds
+    /// to check all files that use a changed one. What is not known after some milliseconds is left
+    /// for <see cref="Late"/>.
+    /// </summary>
+    public List<string> Problems(int milliseconds = Timeout.Infinite)
     {
         var wrong = _all.Values.Where(s => s.Wrong != null).Select(s => s.Wrong!.Message).ToList();
         if (wrong.Count > 0) return wrong; // the types of a file that can't be read say nothing
@@ -127,27 +135,49 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
             return ["there is no code/main.luau, which plays when the map starts"];
         }
 
-        var told = new List<(string File, int Line, string Text)>();
-        foreach (var source in _all.Values.Where(s => s.Map))
+        Finish();
+        Check();
+        if (_late!.Wait(milliseconds)) Finish();
+        return [.. _all.Values.SelectMany(Told)];
+    }
+
+    /// <summary>What the checker has found since <see cref="Problems"/> gave its answer.</summary>
+    public List<string> Late()
+    {
+        if (_late is not { IsCompleted: true }) return [];
+        Finish();
+        return [.. _users.SelectMany(Told)];
+    }
+
+    private static IEnumerable<string> Told(Source source) => source.Told.Distinct()
+        .OrderBy(t => t.Line).Select(t => $"{source.File}:{t.Line}: {t.Text}");
+
+    private void Finish()
+    {
+        if (_late != null) Keep(_users, _late);
+        _late = null;
+    }
+
+    // Notes what is wrong with these files, by the names they use and by the checker.
+    private void Keep(List<Source> files, Task<List<Found>> answer)
+    {
+        var all = answer.GetAwaiter().GetResult().ToLookup(f => f.Module);
+        foreach (var source in files)
         {
-            foreach (var use in source.Read!.Globals)
+            source.Told.Clear();
+            foreach (var use in source.Map ? source.Read!.Globals : [])
             {
-                if (Told(source, use) is { } text) told.Add((source.File, use.Line, text));
+                if (Told(source, use) is { } text) source.Told.Add((use.Line, text));
+            }
+
+            var lines = source.Told.Select(t => t.Line).ToHashSet();
+            foreach (var found in all[source.Module])
+            {
+                if (Say(source, found) is not { } text) continue;
+                if (lines.Contains(found.Line) && text.StartsWith("there is no ")) continue;
+                source.Told.Add((found.Line, text));
             }
         }
-
-        var lines = told.Select(t => (t.File, t.Line)).ToHashSet();
-        foreach (var found in Check())
-        {
-            var source = _all.Values.First(s => s.Module == found.Module);
-            var known = lines.Contains((source.File, found.Line));
-            if (Say(source, found) is not { } text) continue;
-            if (known && text.StartsWith("there is no ")) continue;
-            told.Add((source.File, found.Line, text));
-        }
-
-        return told.Distinct().OrderBy(t => t.File, StringComparer.Ordinal).ThenBy(t => t.Line)
-            .Select(t => $"{t.File}:{t.Line}: {t.Text}").ToList();
     }
 
     /// <summary>Reads and checks code that is in no file: a value, or a few lines.</summary>
@@ -169,7 +199,7 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         if (_checker != null && told.Count == 0)
         {
             var found = _checker.Check(["do"], [new Module("do", source.Text, "map")]);
-            told.AddRange(found.Where(f => f.Module == "do").Select(f => Say(source, f))
+            told.AddRange(found.GetAwaiter().GetResult().Select(f => Say(source, f))
                 .OfType<string>());
         }
 
@@ -191,7 +221,8 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
             : $"{use.Name} belongs in another file of code/: a map has its data before it plays";
     }
 
-    private List<Found> Check()
+    // Asks for the files that have changed, and then for those that use them.
+    private void Check()
     {
         var declares = _all.Values
             .Where(s => s.File.StartsWith("core/") && s.File != "core/start.luau")
@@ -212,12 +243,23 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         }
 
         var ours = _all.Values.Where(s => s.Map || project.OwnCore).ToList();
-        var set = ours.Where(s => _unchecked.Contains(s.File))
-            .Select(s => new Module(s.Module, s.Text, s.Map ? "map" : "core")).ToList();
+        var changed = ours.Where(s => _unchecked.Contains(s.File)).ToList();
         var gone = _gone.Except(ours.Select(s => s.Module)).ToList();
         _unchecked.Clear();
         _gone.Clear();
-        return _checker!.Check(ours.Select(s => s.Module), set, gone, define);
+        var set = changed.Select(s => new Module(s.Module, s.Text, s.Map ? "map" : "core"));
+        Keep(changed, _checker!.Check(changed.Select(s => s.Module), set, gone, define));
+
+        var about = changed.Select(s => s.Module).Concat(gone).ToHashSet();
+        _users = [];
+        for (var i = -1; i < _users.Count; i++) // and those that use these, and so on
+        {
+            if (i >= 0) about = [_users[i].Module];
+            _users.AddRange(ours.Except(changed).Except(_users)
+                .Where(s => s.Read!.Requires.Any(about.Contains)).ToList());
+        }
+
+        _late = _checker.Check(_users.Select(s => s.Module));
     }
 
     [GeneratedRegex(@"^declare (?:function )?(\w+)", RegexOptions.Multiline)]

@@ -3,11 +3,12 @@ using System.Text;
 namespace Mw.Code;
 
 /// <summary>
-/// What was read from a file: its Lua, the names it uses, what a file of the core defines, and the
-/// places of the returns that the checker gets wrong.
+/// What was read from a file: its Lua, the names and the files it uses, what a file of the core
+/// defines, and the places of the returns that the checker gets wrong.
 /// </summary>
 public sealed record LuaFile(
-    string Lua, List<Use> Globals, List<string> Declares, HashSet<(int Line, int Column)> Returns);
+    string Lua, List<Use> Globals, List<string> Requires, List<string> Declares,
+    HashSet<(int Line, int Column)> Returns);
 
 /// <summary>A name that no local stands for, and whether the file sets it.</summary>
 public readonly record struct Use(string Name, int Line, bool Written);
@@ -52,7 +53,7 @@ public sealed class Luau
     private readonly HashSet<int> _wide; // the ifs as a value that need a function, by theirs
     private readonly List<Local> _locals = [];
     private readonly List<Use> _globals = [];
-    private readonly List<string> _declares = [];
+    private readonly List<string> _requires = [], _declares = [];
     private readonly HashSet<(int Line, int Column)> _returns = [];
     private readonly StringBuilder _out = new();
     private Scope _scope;
@@ -86,8 +87,8 @@ public sealed class Luau
             .Select(l => l.Declared).ToHashSet();
         var second = new Luau(file, source, tokens, script, boxes, wide);
         second.All();
-        return new LuaFile(
-            second._out.ToString(), second._globals, second._declares, second._returns);
+        return new LuaFile(second._out.ToString(), second._globals, second._requires,
+            second._declares, second._returns);
     }
 
     private Token Now => _tokens[_at];
@@ -172,6 +173,8 @@ public sealed class Luau
 
         _globals.Add(new Use(token.Text, token.Line, written));
         if (Is(".")) _globals.Add(new Use($"{token.Text}.{Next.Text}", token.Line, false));
+        var file = Is("(") ? Next : Now;
+        if (token.Text == "require" && file.Kind == Kind.Text) _requires.Add(file.Text[1..^1]);
     }
 
     private void Inside(Action act, Function? function = null)

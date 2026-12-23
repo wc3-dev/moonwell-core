@@ -9,9 +9,10 @@ function answer({ define = [], set = [], drop = [], check = [] }) {
   for (const { module, text, names } of set) luau.setModule(module, text, 'module', names)
   for (const module of drop) luau.deleteModule(module)
   const found = check.length ? luau.checkModules(check) : []
-  return found.flatMap(f => f.result.diagnostics).filter(d => d.kind !== 'lint')
-    .map(({ module, message, location: { begin } }) =>
-      ({ module, line: begin.line + 1, column: begin.column, message }))
+  return found.flatMap(({ name, result: { diagnostics } }) => diagnostics
+    .filter(d => d.module === name && d.kind !== 'lint') // not those of the files that it uses
+    .map(({ message, location: { begin } }) =>
+      ({ module: name, line: begin.line + 1, column: begin.column, message })))
 }
 
 for await (const line of createInterface({ input: process.stdin })) {

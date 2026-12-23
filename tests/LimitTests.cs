@@ -30,7 +30,8 @@ public sealed partial class LimitTests
     {
         var files = new[] { "core", "tool", "tests", "new", "testmap", "testsave" }
             .SelectMany(f => Repository.Files(f, ".luau", ".cs", ".mjs"))
-            .Append(("manual.md", Manual)).Append(("README.md", Text("README.md")));
+            .Append(("manual.md", Manual))
+            .Append(("README.md", Repository.Text("README.md")));
         var wrong = files.SelectMany(f => f.Item2.Split('\n').Index()
             .Where(l => l.Item.Length > 100 && !l.Item.Contains("[InlineData("))
             .Select(l => $"{f.Item1}:{l.Index + 1}"));
@@ -48,8 +49,5 @@ public sealed partial class LimitTests
         Assert.DoesNotContain(names, n => !Regex.IsMatch(Manual, $@"`{n}\b|\b{n}\("));
     }
 
-    private static string Manual => Text("manual.md");
-
-    private static string Text(string file) =>
-        File.ReadAllText(Path.Combine(Repository.Folder, file)).Replace("\r", "");
+    private static string Manual => Repository.Text("manual.md");
 }

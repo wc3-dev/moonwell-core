@@ -13,6 +13,9 @@ public static class Repository
     private static string Above([CallerFilePath] string here = "") =>
         Path.GetDirectoryName(Path.GetDirectoryName(here))!;
 
+    public static string Text(string file) =>
+        File.ReadAllText(Path.Combine(Folder, file)).Replace("\r", "");
+
     /// <summary>The files of a kind below a folder, but not what is made or others wrote.</summary>
     public static IEnumerable<(string Name, string Text)> Files(
         string folder, params string[] kinds) =>

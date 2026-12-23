@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using Mw.Code;
 using Xunit;
 
 namespace Mw.Tests;
 
 /// <summary>What the tool says of the files of a map before it plays them.</summary>
-public sealed class CheckTests : IClassFixture<CheckTests.Checked>
+public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
 {
     /// <summary>One checker for all, since it takes a second to start.</summary>
     public sealed class Checked : IDisposable
@@ -122,6 +123,32 @@ public sealed class CheckTests : IClassFixture<CheckTests.Checked>
         Assert.NotEmpty(_map.Problems(("code/a.luau", Before + other)));
     }
 
+    // Each piece is checked with what the text has said before it: a boss, a hero, a spell.
+    [Fact]
+    public void TheCodeInTheManualAndTheReadmeHasNoProblems()
+    {
+        const string Spell = "return spell { id = 'A', name = '', target = 'point', cast = print }";
+        const string Before = """
+            local spot, player, back = at(0, 0), Player(0), "Back.blp"
+            local boss, hero = spawn("ogru", player, spot), spawn("Hpal", player, spot)
+            local campfire = spot
+            local skyfall = require "skyfall"
+            """;
+        var texts = Repository.Text("manual.md") + Repository.Text("README.md");
+        var pieces = Piece().Matches(texts).Select(m => m.Groups[1].Value);
+        Assert.InRange(pieces.Count(), 10, 30);
+        foreach (var piece in pieces)
+        {
+            var folder = piece.StartsWith("scene(") ? "scenes" : "code";
+            var code = piece.StartsWith("sees") ? $"show(player, {{\n{piece}}})" : piece;
+            Assert.Empty(_map.Problems(
+                ("code/skyfall.luau", Spell), ($"{folder}/a.luau", $"{Before}\n{code}")));
+        }
+    }
+
+    [GeneratedRegex("```lua\n(.*?)```", RegexOptions.Singleline)]
+    private static partial Regex Piece();
+
     [Fact]
     public void ObjectDataBelongsInAFileOfItsOwn()
     {
@@ -140,6 +167,47 @@ public sealed class CheckTests : IClassFixture<CheckTests.Checked>
         Assert.Empty(_map.Problems(("code/a.luau", "return 5"), ("code/b.luau", Uses)));
         var told = _map.Problems(("code/b.luau", Uses));
         Assert.Equal(["code/b.luau:1: there is no code/a.luau"], told);
+    }
+
+    [Fact]
+    public void FilesThatUseAChangedOneAreCheckedAgain()
+    {
+        var map = Repository.Map(
+            ("code/main.luau", "print(require 'b')"), ("code/a.luau", "return { x = 5 }"),
+            ("code/b.luau", "local c = require 'c' return c.a.x + 1"),
+            ("code/c.luau", "return { a = require('a') }"));
+        using var sources = new Sources(map, Repository.Names);
+        List<string> After(string? text)
+        {
+            var file = Path.Combine(map.Folder, "code/a.luau");
+            if (text == null) File.Delete(file);
+            else File.WriteAllText(file, text);
+            sources.Look();
+            return sources.Problems();
+        }
+
+        Assert.Empty(After("return { x = 5 }"));
+        Assert.StartsWith("code/b.luau:1: ", Assert.Single(After("return { x = at }")));
+        Assert.Empty(After("return { x = 6 }"));
+        Assert.Equal(["code/c.luau:1: there is no code/a.luau"], After(null));
+        Assert.Empty(After("return { x = 7 }"));
+        Directory.Delete(map.Folder, true);
+    }
+
+    [Fact]
+    public void TwoSavesInOneMomentAreBothSeen()
+    {
+        var map = Repository.Map(("code/main.luau", "print(1)"));
+        using var sources = new Sources(map, Repository.Names);
+        var (file, time) = (Path.Combine(map.Folder, "code/main.luau"), DateTime.UtcNow);
+        foreach (var text in new[] { "print(2)", "print(3)" })
+        {
+            File.WriteAllText(file, text);
+            File.SetLastWriteTimeUtc(file, time);
+            Assert.True(sources.Look());
+        }
+
+        Directory.Delete(map.Folder, true);
     }
 
     [Fact]

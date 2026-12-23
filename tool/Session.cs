@@ -33,10 +33,14 @@ public sealed class Session : IDisposable
     private Warcraft Game => Open ? _game! : throw new Problem("the game has closed");
 
     // Reads and checks the files. Tells what is wrong with them.
-    private bool Check()
+    private bool Check(int milliseconds = Timeout.Infinite)
     {
         _sources.Look();
-        var problems = _sources.Problems();
+        return Well(_sources.Problems(milliseconds));
+    }
+
+    private bool Well(List<string> problems)
+    {
         foreach (var problem in problems.Take(20)) Say(problem);
         if (problems.Count > 20) Say($"and {problems.Count - 20} more");
         return problems.Count == 0;
@@ -72,8 +76,12 @@ public sealed class Session : IDisposable
         return true;
     }
 
-    /// <summary>Tells what the map has said by itself.</summary>
-    public void Hear() => Game.Link.Hear().ForEach(Tell);
+    /// <summary>Tells what the map has said by itself, and what was found after a save.</summary>
+    public void Hear()
+    {
+        Game.Link.Hear().ForEach(Tell);
+        if (!Well(_sources.Late())) Say("played all the same: checking took too long to wait for");
+    }
 
     private void Tell(string line)
     {
@@ -123,7 +131,7 @@ public sealed class Session : IDisposable
     public void Play(Stopwatch since)
     {
         if (!_sources.Look()) return;
-        if (!Check())
+        if (!Check(150))
         {
             Say($"not played, seen {since.ElapsedMilliseconds} ms after the save");
             return;

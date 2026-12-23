@@ -28,6 +28,7 @@ public sealed class Checker : IDisposable
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly Process _node;
+    private Task _last = Task.CompletedTask;
 
     public Checker(string folder)
     {
@@ -46,15 +47,27 @@ public sealed class Checker : IDisposable
         }
     }
 
-    /// <summary>Takes names, and files that are new or gone, and checks some files.</summary>
-    public List<Found> Check(
-        IEnumerable<string> check, IEnumerable<Module> set, IEnumerable<string>? drop = null,
-        IEnumerable<Definition>? define = null)
+    /// <summary>
+    /// Takes names, and files that are new or gone, and checks some files. It answers one question
+    /// after the other.
+    /// </summary>
+    public Task<List<Found>> Check(
+        IEnumerable<string> check, IEnumerable<Module>? set = null,
+        IEnumerable<string>? drop = null, IEnumerable<Definition>? define = null)
     {
-        var question = new Question(define ?? [], set, drop ?? [], check);
+        var question = new Question(define ?? [], set ?? [], drop ?? [], check);
         _node.StandardInput.WriteLine(JsonSerializer.Serialize(question, Json));
         _node.StandardInput.Flush();
-        var line = _node.StandardOutput.ReadLine() ?? throw new Problem("the type checker ended");
+        var answer = Next(_last);
+        _last = answer;
+        return answer;
+    }
+
+    private async Task<List<Found>> Next(Task last)
+    {
+        await last.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        var line = await _node.StandardOutput.ReadLineAsync()
+            ?? throw new Problem("the type checker ended");
         var answer = JsonSerializer.Deserialize<Answer>(line, Json)!;
         return answer.Problems ?? throw new Problem($"the type checker: {answer.Error}");
     }
