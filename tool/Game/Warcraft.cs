@@ -12,7 +12,10 @@ public sealed record Look(bool Hidden = false, string? Graphics = null, int Wide
 /// <summary>A Warcraft III with a map open in it.</summary>
 public sealed class Warcraft : IDisposable
 {
-    private static readonly string Map = Path.Combine(Path.GetTempPath(), "mw", "map.w3x");
+    // the game keeps saves in a folder with the map's name
+    private static readonly string Map = Path.Combine(
+        Path.GetTempPath(), "moonwell-core", "mw.w3x");
+
     private readonly Settings _settings;
     private readonly Job _job;
     private readonly Stopwatch _open = Stopwatch.StartNew();
@@ -27,6 +30,7 @@ public sealed class Warcraft : IDisposable
         _settings = new Settings(say);
         try
         {
+            Forget();
             write(Map);
         }
         catch
@@ -72,6 +76,21 @@ public sealed class Warcraft : IDisposable
 
     /// <summary>Whether the game is gone, by itself or in a crash.</summary>
     public bool Ended => _job.Ended || Process.GetProcessesByName("BlizzardError").Length > 0;
+
+    // Removes what earlier games of the tool have saved. A save is good for the very map that it
+    // was made in, and where one is left the game writes the next under another name.
+    private static void Forget()
+    {
+        var accounts = Path.Combine(Paths.Documents, "BattleNet");
+        if (!Directory.Exists(accounts)) return;
+        var few = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3 };
+        foreach (var saves in Directory.GetDirectories(accounts, "CustomSaves", few))
+        {
+            var ours = Path.Combine(saves, Path.GetFileNameWithoutExtension(Map));
+            if (!Directory.Exists(ours)) continue;
+            foreach (var save in Directory.GetFiles(ours, "*.w3z")) File.Delete(save);
+        }
+    }
 
     // The game keeps a map open from the moment it reads it.
     private static bool Holds(string map)
