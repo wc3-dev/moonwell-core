@@ -144,6 +144,16 @@ public sealed class Warcraft : IDisposable
     public void Dispose()
     {
         _job?.Dispose();
+        try
+        {
+            Link.Clean();
+            File.Delete(Map);
+        }
+        catch (IOException)
+        {
+            // the next game to open does it
+        }
+
         _settings.Dispose();
     }
 }

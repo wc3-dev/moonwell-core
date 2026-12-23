@@ -16,6 +16,12 @@ public sealed partial class Link
     public Link()
     {
         Directory.CreateDirectory(_folder);
+        Clean();
+    }
+
+    /// <summary>Removes the files of a game that has closed.</summary>
+    public void Clean()
+    {
         var ours = Directory.GetFiles(_folder).Where(f => Ours().IsMatch(Path.GetFileName(f)));
         foreach (var file in ours) File.Delete(file);
     }
