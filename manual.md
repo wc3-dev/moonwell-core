@@ -13,8 +13,8 @@ mw play             opens the game on it
 ```
 
 Change a number in `code/main.luau` and save. The map starts over with the change within a quarter
-of a second. A mistake is told where you started `mw play`, with its file and line, and is not
-played.
+of a second. A mistake is not played: you are told of it where you started `mw play`, with its file
+and line. What `print` writes shows there too.
 
 | Command | |
 |---|---|
@@ -80,7 +80,7 @@ Let it wait for them, or start them with `detach`.
 | `each(members, every?):run(name, body)` | Runs `body(member)` for each member of a list |
 | `during(holds, every?):run(name, body)` | Runs `body()` while `holds()` is true |
 | `atEnd(undo)` | Says what to do when the running script ends |
-| `own(thing, remove)` | Keeps a thing as long as the script: `own(CreateItem(...), RemoveItem)` |
+| `own(thing, remove)` | The same for anything else you make: `own(CreateItem(...), RemoveItem)` |
 | `now()` | Seconds since the map started |
 
 `each` looks at its list again and again, every 0.1 seconds or as often as `every` says. Who comes
@@ -117,8 +117,8 @@ wound(hero):on(function(w) w.amount = math.max(0, w.amount - 30) end)
 hurt(nil, hero):on(function(w) SetWidgetLife(hero, GetWidgetLife(hero) + w.amount * 0.2) end)
 ```
 
-`event` makes one of your own from anything the game can tell. Its function gives three things: what
-happened, which `on` and `wait` pass on, to whom, and by whom. Or `nil` when it does not count:
+`event` makes one of your own from anything the game can tell. Its function gives what happened,
+which `on` and `wait` pass on, then to whom and by whom if that matters. `nil` does not count:
 
 ```lua
 local swing = event("swing", EVENT_PLAYER_UNIT_ATTACKED, function()
@@ -143,7 +143,7 @@ give(boss, armor, 5)                  -- adds, for as long as the running script
 multiply(boss, speed, 1.4)            -- multiplies, after all that is added
 local lift = give(boss, height, 0)    -- gives a function that changes it meanwhile
 lift(120)
-if get(boss, armor) > 10 then print("tough") end
+if get(boss, armor) > 10 then print("tough") end -- what it is now, with all changes
 ```
 
 Any number of scripts can change the same number, and end in any order. What the game changes itself
@@ -197,13 +197,13 @@ return unitType {
 }
 ```
 
-`id` is a code of your own and `from` the one it is a copy of. Any field of the World Editor can be
-set, by its name there. One with levels takes a value for all of them, or a list. So it is with
-`abilityType`, `buffType`, `upgradeType`, `destructableType` and `doodadType` too.
+`id` is a code of your own and `from` the one it is a copy of: Ctrl+D shows codes in the World
+Editor. Any field there can be set, by its name. One with levels takes a value for all of them, or a
+list. So it is with `abilityType`, `buffType`, `upgradeType`, `destructableType` and `doodadType`.
 
-`lives` plays for each unit of the type, whoever made it and also one placed in the World Editor,
-until it dies, and again when a hero comes back. The `carried = function(unit, item)` of an
-`itemType` plays like that for a unit while it has the item. The image of a unit plays no code.
+`lives` plays for each unit of the type, also one placed in the World Editor, until it dies, and
+again when a hero comes back. What it drops is for `atEnd`. The `carried = function(unit, item)` of
+an `itemType` plays like that for a unit while it has the item. An image plays no code.
 
 A `spell` is an ability with code for what it does:
 
@@ -250,7 +250,7 @@ hears = { { event = FRAMEEVENT_EDITBOX_ENTER, body = function(player, text, valu
 ```
 
 What is looked at runs on that player's computer alone, so it may look at the game but not change
-it. `click` and `body` run for everyone and may do anything.
+it. `click` and `body` are scripts that run for everyone.
 
 | Name | |
 |---|---|
@@ -282,9 +282,9 @@ scene("skyfall hurts whoever stands there", function()
 end)
 ```
 
-A scene plays in the real game, each in a map that has just started, without `main.luau`.
-`check(what, holds, saw?)` says what must hold, and tells what it saw if it doesn't. An error in any
-script fails the scene, unless the scene takes it with `errors()`, which gives those so far.
+Each scene plays in a map that has just started, without `main.luau`. `check(what, holds, saw?)`
+says what must hold, and tells what it saw if it doesn't. An error in any script fails the scene,
+unless the scene takes it with `errors()`, which gives those so far.
 
 ## Good to know
 
