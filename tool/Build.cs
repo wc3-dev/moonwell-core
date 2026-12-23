@@ -107,25 +107,31 @@ public sealed class Build(Project project, Sources sources, Names names)
 
     private sealed record Spell(string Id, string Target, int Ranks, string Order, Thing Ability);
 
-    // A spell is a copy of Channel, which does nothing by itself, with an order of its own: a unit
-    // with two of one order may cast the other. When all orders are taken they are used again, and
-    // the open map tells if one unit gets two that are the same.
+    // A spell is a copy of Channel, which does nothing by itself, with an order of its own. A unit
+    // with two of one order casts the wrong one, and when they have different targets, the game
+    // soon refuses that order to all units. So when every order is taken, spells with the same
+    // target use theirs again, and the open map tells if one unit gets two that are the same.
     private List<Spell> Spells(bool finished)
     {
-        var all = Things.Where(t => t.Kind == "spell")
-            .OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
-        for (var i = 0; i < Blanks * Targets.Length && !finished; i++)
+        IEnumerable<Thing> With(string target) => Things
+            .Where(t => t.Kind == "spell" && t.Target == target)
+            .OrderBy(t => t.Id, StringComparer.Ordinal)
+            .Concat(Enumerable.Range(0, finished ? 0 : Blanks).Select(i =>
+                new Thing("spell", $"M{target[0]}0{i}",
+                    [("name", 0, "blank"), ("ranks", 0, BlankRanks), ("target", 0, target)])));
+        var all = Targets.SelectMany(t => With(t).Index()).OrderBy(t => t.Index).ToList();
+        var taken = Targets.ToDictionary(t => t, _ => new List<string>());
+        var spells = new List<Spell>();
+        foreach (var (index, thing) in all)
         {
-            var target = Targets[i % Targets.Length];
-            all.Add(new Thing("spell", $"M{target[0]}0{i / Targets.Length}",
-                [("name", 0, "blank"), ("ranks", 0, BlankRanks), ("target", 0, target)]));
+            var (count, theirs) = (spells.Count, taken[thing.Target]);
+            var free = count < names.Orders.Length;
+            theirs.Add(free ? names.Orders[count] : theirs[index % theirs.Distinct().Count()]);
+            spells.Add(new Spell(
+                thing.Id, thing.Target, thing.Ranks, theirs[^1], Ability(thing, theirs[^1])));
         }
 
-        return [.. all.Select((thing, i) =>
-        {
-            var order = names.Orders[i % names.Orders.Length];
-            return new Spell(thing.Id, thing.Target, thing.Ranks, order, Ability(thing, order));
-        })];
+        return spells;
     }
 
     private static Thing Ability(Thing spell, string order)

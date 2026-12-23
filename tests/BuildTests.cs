@@ -64,16 +64,21 @@ public sealed class BuildTests
         Assert.Contains("Mn00", worked);
     }
 
-    [Fact]
-    public void EachSpellHasAnOrderOfItsOwn()
+    // Two spells of one unit must not share an order, and two with different targets never.
+    [Theory]
+    [InlineData(3, 0)]
+    [InlineData(200, 55)]
+    public void EachSpellHasAnOrderOfItsOwnForAsLongAsThereAreAny(int count, int again)
     {
-        var files = new[] { "none", "unit", "point" }.Select((target, i) => ($"code/s{i}.luau",
-            Fire.Replace("A000", $"A00{i}").Replace("point", target)));
-        var lua = Text(Write(Kind.Played, [.. files])["war3map.lua"]);
-        var orders = Regex.Matches(lua, @"(?m)^mw\.spells\[.*order = '(\w+)'")
-            .Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(3 + 12, orders.Count);
-        Assert.Equal(orders.Count, orders.Distinct().Count());
+        var spells = Enumerable.Range(0, count).Select(i => Fire.Replace("return ", "")
+            .Replace("A000", $"A{i:000}").Replace("point", i % 5 == 0 ? "none" : "point"));
+        var lua = Text(Write(Kind.Played, ("code/all.luau",
+            $"return {{ {string.Join(", ", spells)} }}"))["war3map.lua"]);
+        var orders = Regex.Matches(lua, @"(?m)^mw\.spells\[.*target = '(\w+)'.*order = '(\w+)'")
+            .Select(m => (Target: m.Groups[1].Value, Order: m.Groups[2].Value)).ToList();
+        Assert.Equal(count + 12, orders.Count);
+        Assert.Equal(again, orders.Count - orders.Distinct().Count());
+        Assert.Equal(orders.Select(o => o.Order).Distinct().Count(), orders.Distinct().Count());
     }
 
     [Fact]
