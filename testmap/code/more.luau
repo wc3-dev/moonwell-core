@@ -49,7 +49,47 @@ more.ordered = event("ordered", {
   EVENT_PLAYER_UNIT_ISSUED_ORDER, EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER,
 }, function() return GetIssuedOrderId(), GetTriggerUnit() end)
 
+---The point at a distance and in a direction: 0 is to the right, 90 up.
+function more.around(where: Where, far: number, degrees: number): Point
+  local p, angle = place(where), math.rad(degrees)
+  return at(p.x + far * math.cos(angle), p.y + far * math.sin(angle))
+end
+
 -- numbers that the core does not have
+
+---How large a unit is drawn: 1 is its usual size.
+more.size = {
+  name = "size", base = 1,
+  write = function(u, value: number) -- a type's own scale differs between the graphics
+    local scale = value * BlzGetUnitRealField(u, UNIT_RF_SCALING_VALUE)
+    SetUnitScale(u, scale, scale, scale)
+  end,
+} :: Stat<unit, number>
+
+---How high above the ground a unit is.
+more.height = {
+  name = "height", base = 0, read = GetUnitFlyHeight,
+  write = function(u, value)
+    local crow = FourCC("Amrf") -- lets a unit that walks leave the ground
+    if UnitAddAbility(u, crow) then UnitRemoveAbility(u, crow) end
+    SetUnitFlyHeight(u, value, 0)
+  end,
+} :: Stat<unit, number>
+
+---Moves a unit in a line, or in an arc of that height, and waits until it is there.
+function more.glide(u: unit, to: Where, seconds: number, arc: number?): ()
+  race(function() -- a script of its own, so that the height it gives goes with it
+    local steps, goal = math.max(1, math.floor(seconds / 0.02 + 0.5)), place(to)
+    local dx, dy = (goal.x - GetUnitX(u)) / steps, (goal.y - GetUnitY(u)) / steps
+    local lift = give(u, more.height, 0)
+    for i = 1, steps do
+      wait(0.02)
+      SetUnitX(u, GetUnitX(u) + dx)
+      SetUnitY(u, GetUnitY(u) + dy)
+      lift(4 * i / steps * (1 - i / steps) * (arc or 0))
+    end
+  end)
+end
 
 more.lifesteal = { name = "lifesteal", base = 0 } :: Stat<unit, number>
 local function posture(name: string): Stat<unit, boolean>

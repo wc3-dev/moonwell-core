@@ -93,6 +93,7 @@ end
 
 ---Keeps a thing for as long as the running script lasts. Then it goes in the way given.
 function own<T>(thing: T, remove: (T) -> ...any): T
+  if thing == nil then error("there is nothing to own: the game has not made it", 2) end
   atEnd(function() remove(thing) end)
   return thing
 end

@@ -1,7 +1,7 @@
 -- Numbers that change: what scripts give and multiply adds up, and goes back in any order.
 
 ---A number, or something on or off, of a unit, a player or anything else.
----With `read` and `write` it is one that the game keeps.
+---With `write`, and `read` if the game has that, it is one that the game keeps.
 export type Stat<O, T> = {
   name: string, base: T, read: ((O) -> T)?, write: ((O, T) -> ...any)?, [string]: never,
 }
@@ -9,6 +9,8 @@ type Claim = { value: any, times: boolean }
 -- `base` is the game's own part, `wrote` what was written last, `seen` what it then read as
 type Held = { base: any, wrote: any, seen: any, claims: {Claim} }
 local held: {[any]: {[any]: Held}} = {}
+-- One that the game keeps is written down once: two would each undo what the other writes.
+local named: {[string]: Stat<any, any>} = {}
 
 local function total(h: Held): any
   if type(h.base) == "boolean" then
@@ -41,6 +43,12 @@ local function settle(o: any, s: Stat<any, any>, h: Held): ()
 end
 
 local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (any) -> ()
+  if s.write then
+    if (named[s.name] or s) ~= s then
+      error(`two numbers are called {s.name}: write one, and require it`, 2)
+    end
+    named[s.name] = s
+  end
   local stats = held[o] or {}
   held[o] = stats
   local h = stats[s]
@@ -88,6 +96,16 @@ end
 
 function inner.forgetNumbers(of: any): () held[of] = nil end
 
+---Writes a unit's numbers again, once it has turned into another type: the game drops some then.
+function inner.writeAgain(u: unit): ()
+  for s, h in next, held[u] or {} do
+    if s.read then
+      h.wrote = nil
+      settle(u, s, h)
+    end
+  end
+end
+
 ---- the game's own, made the way a map makes its own ----
 
 ---Armor, with what the game itself adds.
@@ -95,11 +113,30 @@ armor = {
   name = "armor", base = 0, read = BlzGetUnitArmor, write = BlzSetUnitArmor,
 } :: Stat<unit, number>
 
----The base damage of a unit's first attack.
+-- One that is not permanent goes as soon as the unit turns into another type.
+function inner.ability(u: unit, code: number, yes: boolean): ()
+  if yes then UnitAddAbility(u, code) else UnitRemoveAbility(u, code) end
+  UnitMakeAbilityPermanent(u, yes, code)
+end
+
+-- Damage and the pace of attacks sit in abilities, as those of the game's items do. No unit and no
+-- item of the game's has these two.
+local function bonus(u: unit, id: string, by: number, set: (ability) -> ...any): ()
+  local code = FourCC(id)
+  inner.ability(u, code, by ~= 0)
+  if by ~= 0 then set(BlzGetUnitAbility(u, code)) end
+end
+
+---What a unit's attacks deal, without the dice. What scripts add shows as that of an item.
 damage = {
   name = "damage", base = 0,
   read = function(u) return BlzGetUnitBaseDamage(u, 0) end,
-  write = function(u, value) BlzSetUnitBaseDamage(u, math.floor(value), 0) end,
+  write = function(u, value: number)
+    local by = math.floor(value - BlzGetUnitBaseDamage(u, 0) + 0.5)
+    bonus(u, "ADN5", by, function(a)
+      BlzSetAbilityIntegerLevelField(a, ABILITY_ILF_ATTACK_BONUS, 0, by)
+    end)
+  end,
 } :: Stat<unit, number>
 
 ---How fast a unit walks.
@@ -107,22 +144,14 @@ speed = {
   name = "speed", base = 0, read = GetUnitDefaultMoveSpeed, write = SetUnitMoveSpeed,
 } :: Stat<unit, number>
 
----How large a unit is drawn: 1 is its usual size.
-size = {
-  name = "size", base = 1,
-  write = function(u, value: number) -- a type's own scale differs between the graphics
-    local scale = value * BlzGetUnitRealField(u, UNIT_RF_SCALING_VALUE)
-    SetUnitScale(u, scale, scale, scale)
-  end,
-} :: Stat<unit, number>
-
----How high above the ground a unit is.
-height = {
-  name = "height", base = 0, read = GetUnitFlyHeight,
-  write = function(u, value)
-    local crow = FourCC("Amrf") -- lets a unit that walks leave the ground
-    if UnitAddAbility(u, crow) then UnitRemoveAbility(u, crow) end
-    SetUnitFlyHeight(u, value, 0)
+---How fast a unit attacks: 1 is its usual pace, and 1.5 half as fast again.
+---Agility and items add to it, and the game keeps it between 0.2 and 5.
+attackSpeed = {
+  name = "attack speed", base = 1,
+  write = function(u, value: number)
+    bonus(u, "AASw", value - 1, function(a)
+      BlzSetAbilityRealLevelField(a, ABILITY_RLF_ATTACK_SPEED_INCREASE_ISX1, 0, value - 1)
+    end)
   end,
 } :: Stat<unit, number>
 
@@ -132,4 +161,10 @@ paused = { name = "paused", base = false, write = BlzPauseUnitEx } :: Stat<unit,
 ---An invulnerable unit can't be hurt or aimed at.
 invulnerable = {
   name = "invulnerable", base = false, read = BlzIsUnitInvulnerable, write = SetUnitInvulnerable,
+} :: Stat<unit, boolean>
+
+---A hidden unit is not seen, and nothing finds it.
+hidden = {
+  name = "hidden", base = false, read = IsUnitHidden,
+  write = function(u, yes) ShowUnit(u, not yes) end,
 } :: Stat<unit, boolean>

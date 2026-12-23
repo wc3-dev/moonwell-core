@@ -10,32 +10,26 @@
 --   natives           the names of the game's functions, by what they do: changes, own, private
 --   spells            the spells that the open map has: id -> { target, ranks, order }
 --   blank(spell), fit(unit, spell)  for spells that are newer than the open map
---   frames            the frames of code that has ended, to use again
 
 -- the core's names that change the game
 local CHANGES = "run detach stop wait waitUntil race each during atEnd own happen give multiply "
-  .. "spawn effect glide teach cast show only ask"
+  .. "spawn effect teach only ask"
 -- Lua's own that a map uses as they are
 local LUA = "assert error getmetatable ipairs pcall rawequal rawget rawlen rawset select string "
   .. "table tonumber tostring type utf8"
 -- those that call the map back, where the game drops an error without a word
 local CALLS = "ForGroup ForForce EnumDestructablesInRect EnumItemsInRect"
--- what code may do for the game, for one computer's eyes, and for one computer
-local MAY: any = {
-  game = { changes = true, own = true }, look = { private = true },
-  own = { own = true, private = true },
-}
+-- what is refused where one computer runs alone, and where all of them run
 local WHY: {[string]: string} = {
   changes = " changes the game, and here only one computer would do it",
-  own = " does something, and this may only look: use only()",
-  private = " differs from computer to computer: use it in show(), only() or ask()",
+  private = " differs from computer to computer: use it in only() or ask()",
 }
 
 return function(setup: any): any
   local raw = _G :: any
   local inner: any, core: any, names: any, known: any = {}, {}, {}, {}
-  inner.tell, inner.spells, inner.frames = setup.tell, setup.spells, setup.frames
-  inner.blank, inner.fit, inner.errors = setup.blank, setup.fit, {}
+  inner.tell, inner.spells, inner.errors = setup.tell, setup.spells, {}
+  inner.blank, inner.fit = setup.blank, setup.fit
   function inner.report(problem: any, where: string): ()
     inner.errors[#inner.errors + 1] = `{problem} (in {where})`
     setup.tell("ERROR " .. inner.errors[#inner.errors])
@@ -43,15 +37,16 @@ return function(setup: any): any
 
   for name, value in next, raw do core[name], known[name] = value, true end
   core.inner, known.inner = inner, true
-  for _, name in ipairs { "scripts", "events", "numbers", "world", "objects", "player" } do
+  for _, name in ipairs { "scripts", "events", "numbers", "places", "objects", "player" } do
     setup.load(`core/{name}.luau`, core)()
   end
 
   ---- the names that a map's files see ----
 
   local function guard(name: string, act: any, kind: string, native: boolean?): any
+    local refused = if WHY[kind] then kind == "changes" else nil
     return function(...)
-      if not MAY[inner.mode][kind] then error(name .. WHY[kind], 2) end
+      if inner.alone == refused then error(name .. WHY[kind], 2) end
       if not native then return act(...) end
       local ok, value = pcall(act, ...)
       if ok then return value end
@@ -61,7 +56,7 @@ return function(setup: any): any
 
   for name, value in next, raw do if name:find("^%u") then names[name] = value end end
   for name in LUA:gmatch("%S+") do names[name] = raw[name] end
-  for kind in next, WHY do
+  for _, kind in ipairs { "changes", "own", "private" } do
     for name in setup.natives[kind]:gmatch("%S+") do
       if raw[name] then names[name] = guard(name, raw[name], kind, true) end
     end

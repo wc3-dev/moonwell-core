@@ -48,19 +48,6 @@ scene("a saved game goes on where it was", function()
   local names: {[any]: string} = {}
   names[hero], names[grunt], names[me] = "hero", "grunt", "me"
 
-  -- a panel, which the game forgets as it saves
-  local frame: framehandle, sets, clicks = nil :: any, 0, 0
-  show(me, {
-    kind = "GLUETEXTBUTTON", from = "ScriptDialogButton",
-    x = 0.3, y = 0.2, wide = 0.12, high = 0.03,
-    text = function() return `{ticks} ticks` end,
-    sees = { { set = function(f: framehandle)
-      frame = f
-      sets += 1
-    end, to = 1 } },
-    click = function() clicks += 1 end,
-  })
-
   local loaded = false
   loads():on(function() loaded = true end)
   wait(1)
@@ -88,10 +75,6 @@ scene("a saved game goes on where it was", function()
   local found = near(at(300, 0), 900)
   check("units are still keys", #found == 2 and names[found[1]] ~= nil)
   check("and so are players", names[GetOwningPlayer(hero)] == "me")
-  check("the panel is made again", sets == 2 and BlzFrameIsVisible(frame), sets)
-  BlzFrameClick(frame)
-  wait(0.3)
-  check("its button works", clicks == 1, clicks)
   KillUnit(grunt)
   wait(0.3)
   check("what waited for him hears it", dead and chats == 1)

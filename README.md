@@ -17,9 +17,6 @@ made of such scripts: what one makes or changes belongs to it and is gone when i
 - Scenes play small situations in the real game and say what does not hold.
 - What makes players of a network game drift apart is refused, and `mw twin` looks for the rest.
 
-There are no ready-made features here. The core is what they can be built on, and it stays small:
-at most 60 names, 800 lines of code and a manual of 300 lines, which the tests check.
-
 **[The manual](manual.md)** is all there is to read.
 
 ## Start
@@ -32,6 +29,25 @@ tool\bin\Release\net10.0\mw new mymap
 cd mymap
 ..\tool\bin\Release\net10.0\mw play
 ```
+
+## What is in the core
+
+It holds what these six promises rest on, and what nearly every map needs beside them:
+
+1. What a script makes or changes goes when the script ends.
+2. Whatever happens can be waited for, and ends what it should.
+3. Changes to one number or one hit add up, in any order.
+4. A place is a point, a unit or a region, and who is near it is a list.
+5. A unit type, an item or a spell is one value with its numbers, its texts and its code.
+6. All computers in a network game stay alike.
+
+A name is here for one of two reasons. Without it a promise would have a hole. Or nearly every map
+needs it, the game does it badly, and it can be finished: what it does follows from what it means,
+and not from how one map wants to look or play. Panels, missiles, leaps and stuns fail the last of
+these, so they are code of a map, written with the core's names and the game's.
+
+What one map needs is no reason to change the core. It changes when it is wrong, or when the game
+does. The tests hold it to 45 names and 750 lines of code, and these numbers only go down.
 
 ## What is where
 

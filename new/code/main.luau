@@ -1,22 +1,19 @@
 -- This plays when the map starts. Save the file, and it plays again from here.
-local skyfall = require "skyfall"
-local FIRE = "Abilities\\Spells\\Human\\FlameStrike\\FlameStrikeEmbers.mdl"
+local firestorm = require "firestorm"
+local GLOW = "Abilities\\Spells\\Human\\InnerFire\\InnerFireTarget.mdl"
 
 FogMaskEnable(false)
 FogEnable(false)
 
 local hero = spawn("Hpal", Player(0), at(0, 0))
-teach(hero, skyfall)
+teach(hero, firestorm)
 
--- a ring of fire that slows and burns whoever stands in it
-local spot = at(500, 0)
-for i = 1, 8 do effect(FIRE, around(spot, 200, i * 45)) end
-each(function() return near(spot, 220) end):run("burning", function(who)
-  multiply(who, speed, 0.6)
-  while true do
-    UnitDamageTarget(who, who, 10, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_FIRE, nil)
-    wait(0.5)
-  end
+-- two footmen, who are tougher while they stand by him
+for i = 1, 2 do spawn("hfoo", Player(0), at(0, i * 400 - 600)) end
+local function friend(u: unit): boolean return u ~= hero and IsUnitAlly(u, Player(0)) end
+each(function() return near(hero, 300, friend) end):run("by his side", function(who)
+  give(who, armor, 3)
+  effect(GLOW, who, "overhead")
 end)
 
 -- three grunts, again and again

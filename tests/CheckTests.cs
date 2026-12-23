@@ -101,10 +101,10 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     {
         const string Spell = "return spell { id = 'A', name = '', target = 'point', cast = print }";
         const string Before = """
-            local spot, player, back = at(0, 0), Player(0), "Back.blp"
+            local spot, player = at(0, 0), Player(0)
             local boss, hero = spawn("ogru", player, spot), spawn("Hpal", player, spot)
-            local campfire = spot
-            local skyfall = require "skyfall"
+            local campfire, gg_rct_Camp = spot, Rect(0, 0, 9, 9)
+            local storm = require "storm"
             """;
         var texts = Repository.Text("manual.md") + Repository.Text("README.md");
         var pieces = Piece().Matches(texts).Select(m => m.Groups[1].Value);
@@ -112,14 +112,31 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
         foreach (var piece in pieces)
         {
             var folder = piece.StartsWith("scene(") ? "scenes" : "code";
-            var code = piece.StartsWith("sees") ? $"show(player, {{\n{piece}}})" : piece;
             Assert.Empty(_map.Problems(
-                ("code/skyfall.luau", Spell), ($"{folder}/a.luau", $"{Before}\n{code}")));
+                ("code/storm.luau", Spell), ($"{folder}/a.luau", $"{Before}\n{piece}")));
         }
     }
 
     [GeneratedRegex("```lua\n(.*?)```", RegexOptions.Singleline)]
     private static partial Regex Piece();
+
+    [Fact]
+    public void WhatIsDrawnInTheWorldEditorHasItsNameThere()
+    {
+        const string Script = "gg_rct_Camp = nil\ngg_unit_hfoo_0001 = nil\nfunction main() end";
+        var map = Repository.Map(("map.w3x/war3map.lua", Script), ("code/main.luau", """
+            for _, u in near(gg_rct_Camp, 0) do print(distance(u, gg_unit_hfoo_0001)) end
+            print(near(gg_rct_Campp, 0), GetUnitName(gg_rct_Camp))
+            """));
+        using var sources = new Sources(map, Repository.Names);
+        sources.Look();
+        var told = sources.Problems();
+        Directory.Delete(map.Folder, true);
+        Assert.Equal([
+            "code/main.luau:2: there is no gg_rct_Campp: did you mean gg_rct_Camp?",
+            "code/main.luau:2: Expected this to be 'unit?', but got 'rect'",
+        ], told);
+    }
 
     [Fact]
     public void ObjectDataBelongsInAFileOfItsOwn()

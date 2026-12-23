@@ -61,7 +61,11 @@ local function play(u: unit, thing: any, t: any): ()
   end, inner.world, true) -- what it gave stays until then
 end
 
+-- The units of the map, in the order in which they came, and the type that each had last.
+local all: {unit}, was: {[unit]: number} = {}, {}
+
 function inner.live(u: unit): ()
+  if not was[u] then all[#all + 1], was[u] = u, GetUnitTypeId(u) end
   detach("a life", function() -- a dead hero comes back, and the game doesn't always say so
     waitUntil(function() return alive(u) or GetUnitTypeId(u) == 0 end)
     if GetUnitTypeId(u) == 0 then return end
@@ -73,9 +77,27 @@ function inner.live(u: unit): ()
   end)
 end
 
+-- The game doesn't tell when a unit turns into another type, so all are looked at for it.
+local function turns(): ()
+  while true do
+    wait(0.1)
+    for i = #all, 1, -1 do
+      local u, is = all[i], GetUnitTypeId(all[i])
+      if is == was[u] then continue end
+      was[u] = if is ~= 0 then is else nil
+      if is == 0 then table.remove(all, i) continue end
+      inner.safely("a unit that turned", function() inner.writeAgain(u) end)
+      if living[u] then stop(living[u] :: Script) end
+      living[u] = nil
+      play(u, u, types["unit" .. is])
+    end
+  end
+end
+
 ---- spells ----
 
-local byCode: {[number]: SpellData}, taught: {[number]: Stat<unit, boolean>} = {}, {}
+local byId: {[string]: SpellData}, byCode: {[number]: SpellData} = {}, {}
+local taught: {[number]: Stat<unit, boolean>} = {}
 
 ---A spell of the map's own: `cast` plays each time that a unit casts it.
 function spell(s: SpellData): Spell
@@ -83,34 +105,30 @@ function spell(s: SpellData): Spell
   s.code, s.order = if here then FourCC(s.id) else nil, if here then here.order else nil
   inner.blank(s) -- the tool finds a place for one that is newer than the open map
   if s.code then byCode[s.code] = s end
+  byId[s.id] = s
   return object("spell", s)
 end
 
 local function has(code: number): Stat<unit, boolean>
   taught[code] = taught[code] or {
-    name = "a spell", base = false,
+    name = "ability " .. code, base = false,
     read = function(u) return GetUnitAbilityLevel(u, code) > 0 end,
-    write = function(u, yes)
-      if yes then UnitAddAbility(u, code) else UnitRemoveAbility(u, code) end
-    end,
+    write = function(u, yes) inner.ability(u, code, yes) end,
   }
   return taught[code]
 end
 
----Gives a unit a spell for as long as the running script lasts.
-function teach(unit: unit, spell: Spell, rank: number?): ()
-  local code = spell.code or error(`{spell.name} is not in the open map: open it again`, 2)
-  give(unit, has(code), true)
-  inner.fit(unit, spell) -- the tool gives it the numbers it has by now
+---Gives a unit a spell, or any ability by its type or code, for as long as the script lasts.
+function teach(unit: unit, what: string | AbilityType | Spell, rank: number?): ()
+  local id = if type(what) == "table" then what.id else what :: string
+  local s = byId[id]
+  local code = if s then s.code else FourCC(id)
+  if code then give(unit, has(code), true) end
+  if not code or GetUnitAbilityLevel(unit, code) == 0 then
+    error(`the open map has no ability {id}`, 2)
+  end
+  if s then inner.fit(unit, s) end -- the tool gives it the numbers it has by now
   if rank then SetUnitAbilityLevel(unit, code, rank) end
-end
-
----Orders a unit to cast a spell it has. Gives false if the game refuses the order.
-function cast(unit: unit, spell: Spell, where: Where?): boolean
-  local order = spell.order or ""
-  if not where then return IssueImmediateOrder(unit, order) end
-  if type(where) ~= "table" then return IssueTargetOrder(unit, order, where :: unit) end
-  return IssuePointOrder(unit, order, (where :: Point).x, (where :: Point).y)
 end
 
 ---- what the core listens to, from the moment that the map's files are loaded ----
@@ -138,7 +156,8 @@ function inner.listen(): ()
   RegionAddRect(all, bounds)
   local function comes(t: trigger) TriggerRegisterEnterRegion(t, all, nil) end
   inner.hear(comes, "a unit comes", function() inner.live(GetTriggerUnit()) end)
-  for _, u in ipairs(near(at(0, 0), 100000)) do inner.live(u) end -- those that are there already
+  for _, u in ipairs(near(bounds, 0)) do inner.live(u) end -- those that are there already
+  detach("turns", turns)
   local PICK, DROP = EVENT_PLAYER_UNIT_PICKUP_ITEM, EVENT_PLAYER_UNIT_DROP_ITEM
   inner.hear({ PICK, DROP }, "an item", function()
     local i = GetManipulatedItem()

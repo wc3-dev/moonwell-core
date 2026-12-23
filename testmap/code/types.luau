@@ -47,6 +47,24 @@ types.broken = unitType {
   end,
 }
 
+-- a tower that turns into another one, with code of its own
+types.tall = unitType {
+  id = "h005", from = "hgtw", name = "Tall Tower", defenseBase = 5, requirements = "",
+  goldCost = 0, lumberCost = 0,
+  lives = function(u)
+    give(u, armor, 2)
+    table.insert(types.log, "tall")
+  end,
+}
+types.low = unitType {
+  id = "h004", from = "hwtw", name = "Low Tower", defenseBase = 1, upgradesTo = types.tall.id,
+  lives = function(u)
+    give(u, armor, 4)
+    atEnd(function() table.insert(types.log, "no more") end)
+    table.insert(types.log, "low")
+  end,
+}
+
 -- items: a charm, one that is used up, one that works as it is taken and one that casts a spell
 local function charmed(u: unit, i: item): ()
   give(u, armor, 4)

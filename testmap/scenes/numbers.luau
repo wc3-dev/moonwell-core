@@ -1,4 +1,4 @@
-local warden = require "warden"
+local more, warden = require "more", require "warden"
 
 local function close(a: number, b: number, by: number?): boolean
   return math.abs(a - b) <= (by or 0.05)
@@ -69,8 +69,34 @@ scene("a hero gains levels while his armor and damage are changed", function()
   end)
   wait(0.4)
   check("his armor is as without the change", close(BlzGetUnitArmor(a), BlzGetUnitArmor(b)))
-  local one, two = BlzGetUnitBaseDamage(a, 0), BlzGetUnitBaseDamage(b, 0)
+  local one, two = get(a, damage), get(b, damage)
   check("and his damage", one == two, `{one} and {two}`)
+end)
+
+scene("damage: what an attack deals, and as before", function()
+  local u, foe = spawn("hfoo", Player(0), at(0, 0)), spawn("ogru", Player(1), at(90, 0))
+  give(foe, paused, true)
+  multiply(foe, armor, 0)
+  BlzSetUnitMaxHP(foe, 5000)
+  SetWidgetLife(foe, 5000)
+  IssueTargetOrder(u, "attack", foe)
+  local base, dice = get(u, damage), BlzGetUnitDiceNumber(u, 0) * BlzGetUnitDiceSides(u, 0)
+  local function blow(): number
+    for _ = 1, 2 do hit(foe, u):wait() end -- the first may have begun before
+    return hurt(foe, u):wait().amount
+  end
+  local s = run("stronger", function()
+    give(u, damage, 100)
+    multiply(u, damage, 1.5)
+    wait(99)
+  end)
+  local strong = (base + 100) * 1.5
+  check("get says so", get(u, damage) == strong, get(u, damage))
+  local dealt = blow()
+  check("a blow deals it", dealt > strong and dealt <= strong + dice + 1, dealt)
+  stop(s)
+  dealt = blow()
+  check("and as before", dealt > base and dealt <= base + dice, dealt)
 end)
 
 scene("boots on a hero whose speed is changed", function()
@@ -88,7 +114,53 @@ scene("boots on a hero whose speed is changed", function()
   check("his speed is back", close(walks, GetUnitMoveSpeed(b), 0.5), walks)
 end)
 
-scene("height and size", function()
+scene("attackSpeed: twice as fast, and as before", function()
+  local u, foe = spawn("hfoo", Player(0), at(0, 0)), spawn("ogru", Player(1), at(90, 0))
+  local was, hits = BlzGetUnitAttackCooldown(u, 0), 0
+  give(foe, paused, true)
+  BlzSetUnitMaxHP(foe, 5000)
+  SetWidgetLife(foe, 5000)
+  hit(foe):on(function(h) if h.attack then hits += 1 end end)
+  IssueTargetOrder(u, "attack", foe)
+  local function count(): number
+    hit(foe):wait()
+    hits = 0
+    wait(was * 4 + 0.3)
+    return hits
+  end
+  local plain = count()
+  local s = run("faster", function()
+    give(u, attackSpeed, 0.5)
+    give(u, attackSpeed, 0.5)
+    wait(99)
+  end)
+  local fast = count()
+  check("get says so", get(u, attackSpeed) == 2, get(u, attackSpeed))
+  stop(s)
+  check("twice the hits", plain == 4 and fast >= 7 and fast <= 9, `{plain} and {fast}`)
+  check("and as before", count() == 4, hits)
+end)
+
+scene("hidden: gone from sight and from near, and back while nobody hides him", function()
+  local u = spawn("hfoo", Player(0), at(0, 0))
+  for i = 1, 2 do
+    run("hides", function()
+      give(u, hidden, true)
+      wait(0.2 * i)
+    end)
+  end
+  wait(0.3)
+  check("one is left", IsUnitHidden(u) and get(u, hidden) and #near(u, 100) == 0)
+  check("he lives", alive(u))
+  wait(0.2)
+  check("none is", not IsUnitHidden(u) and not get(u, hidden) and #near(u, 100) == 1)
+  IssuePointOrder(u, "move", 300, 0)
+  wait(0.5)
+  check("and he walks", GetUnitX(u) > 50, GetUnitX(u))
+end)
+
+scene("height and size, as a map makes them", function()
+  local height, size = more.height, more.size
   local u = spawn("hfoo", Player(0), at(0, 0))
   local big = spawn(warden.type, Player(0), at(300, 0))
   run("a while", function()
@@ -100,6 +172,24 @@ scene("height and size", function()
   end)
   wait(0.2)
   check("and down again", close(GetUnitFlyHeight(u), 0, 1), GetUnitFlyHeight(u))
+end)
+
+scene("a number of the game's that is written twice is refused, one of the map's is not", function()
+  local function pace(): Stat<unit, number>
+    return { name = "pace", base = 1, write = function(u, value) SetUnitTimeScale(u, value) end }
+  end
+  local u, one, two = spawn("hfoo", Player(0), at(0, 0)), pace(), pace()
+  local luck: Stat<unit, number>, other: Stat<unit, number> =
+    { name = "luck", base = 0 }, { name = "luck", base = 0 }
+  give(u, one, 2)
+  multiply(u, one, 3)
+  give(u, luck, 5)
+  give(u, other, 1)
+  check("two of the map's own are two", get(u, luck) == 5 and get(u, other) == 1, get(u, other))
+  local ok, why = pcall(function() give(u, two, 2) end)
+  local told = tostring(why):find("^scenes/numbers.luau:%d+: two numbers are called pace")
+  check("the second of the game's is refused", not ok and told ~= nil, why)
+  check("and the first is as it was", get(u, one) == 9, get(u, one))
 end)
 
 scene("numbers of the map's own", function()
@@ -148,15 +238,16 @@ end)
 
 scene("three hundred changes that cross each other leave a unit as it was", function()
   local u = spawn("Hpal", Player(0), at(300, -700))
-  local numbers: {Stat<unit, number>} = { armor, damage, speed, size, height }
-  local switches: {Stat<unit, boolean>} = { paused, invulnerable }
+  local numbers: {Stat<unit, number>} = { armor, damage, speed, attackSpeed, more.height }
+  local switches: {Stat<unit, boolean>} = { paused, invulnerable, hidden }
   local function state(): string
-    return ("%.2f %d %.2f %.0f %s"):format(BlzGetUnitArmor(u), BlzGetUnitBaseDamage(u, 0),
-      GetUnitMoveSpeed(u), GetUnitFlyHeight(u), tostring(BlzIsUnitInvulnerable(u)))
+    return ("%.2f %.2f %.2f %.2f %.0f %s %s"):format(BlzGetUnitArmor(u), get(u, damage),
+      GetUnitMoveSpeed(u), get(u, attackSpeed), GetUnitFlyHeight(u),
+      tostring(BlzIsUnitInvulnerable(u)), tostring(IsUnitHidden(u)))
   end
   local was = state()
   for _ = 1, 300 do
-    local kind, begins, lasts = GetRandomInt(1, 7), GetRandomReal(0, 1), GetRandomReal(0.05, 1)
+    local kind, begins, lasts = GetRandomInt(1, 8), GetRandomReal(0, 1), GetRandomReal(0.05, 1)
     local plus, by = GetRandomInt(1, 9), GetRandomReal(0.5, 1.5)
     run("change", function()
       wait(begins)

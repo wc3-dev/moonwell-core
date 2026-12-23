@@ -75,7 +75,7 @@ public sealed class Build(Project project, Sources sources, Names names)
     private string Table(List<Spell> spells, bool finished)
     {
         var text = new StringBuilder();
-        text.Append("mw = { files = {}, frames = {}, natives = {}, spells = {} }\n");
+        text.Append("mw = { files = {}, natives = {}, spells = {} }\n");
         foreach (var kind in new[] { "changes", "own", "private" })
         {
             text.Append($"mw.natives.{kind} = '{names.Lists[kind]}'\n");

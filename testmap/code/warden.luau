@@ -7,7 +7,7 @@ local warden = { helpersEvery = 20, fireEvery = 8, fireLasts = 5 } -- the scenes
 
 local function burn(by: unit, spot: Point): ()
   run("fire", function()
-    for i = 1, 10 do effect(FIRE, around(spot, 150, i * 36)) end
+    for i = 1, 10 do effect(FIRE, more.around(spot, 150, i * 36)) end
     each(function() return more.foes(by, 220, spot) end):run("burning", function(who)
       while true do
         more.strike(by, who, 15)
@@ -27,7 +27,7 @@ warden.type = unitType {
     run("helpers", function()
       while true do
         wait(warden.helpersEvery)
-        for i = 1, 3 do spawn("opeo", GetOwningPlayer(boss), around(boss, 200, i * 120)) end
+        for i = 1, 3 do spawn("opeo", GetOwningPlayer(boss), more.around(boss, 200, i * 120)) end
       end
     end)
     waitUntil(function() return GetWidgetLife(boss) < BlzGetUnitMaxHP(boss) / 2 end)

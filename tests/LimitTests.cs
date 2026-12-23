@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Mw.Tests;
 
-/// <summary>What keeps this small. To raise one of these numbers is a decision, no fix.</summary>
+/// <summary>What keeps this small. These numbers go down: raising one is no fix.</summary>
 public sealed partial class LimitTests
 {
     [GeneratedRegex(@"^\s*(--|//)")]
@@ -14,12 +14,12 @@ public sealed partial class LimitTests
         .Sum(f => f.Text.Split('\n').Count(l => l.Trim() != "" && !Comment().IsMatch(l)));
 
     [Fact]
-    public void TheCoreHasAtMost800LinesOfCode() =>
-        Assert.InRange(Lines(Repository.Files("core", ".luau")), 1, 800);
+    public void TheCoreHasAtMost750LinesOfCode() =>
+        Assert.InRange(Lines(Repository.Files("core", ".luau")), 1, 750);
 
     [Fact]
-    public void TheToolHasAtMost5000LinesOfCode() =>
-        Assert.InRange(Lines(Repository.Files("tool", ".cs", ".luau", ".mjs")), 1, 5000);
+    public void TheToolHasAtMost4000LinesOfCode() =>
+        Assert.InRange(Lines(Repository.Files("tool", ".cs", ".luau", ".mjs")), 1, 4000);
 
     [Fact]
     public void TheManualHasAtMost300Lines() =>
@@ -45,9 +45,9 @@ public sealed partial class LimitTests
         .Where(n => n != "")];
 
     [Fact]
-    public void TheCoreHasAtMost60NamesAndAllAreInTheManual()
+    public void TheCoreHasAtMost45NamesAndAllAreInTheManual()
     {
-        Assert.InRange(Names.Count, 1, 60);
+        Assert.InRange(Names.Count, 1, 45);
         Assert.DoesNotContain(Names, n => !Regex.IsMatch(Manual, $@"`{n}\b|\b{n}\("));
     }
 

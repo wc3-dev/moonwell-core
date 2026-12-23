@@ -32,8 +32,10 @@ public static class Repository
         Directory.CreateDirectory(Path.Combine(folder, "code"));
         Directory.CreateDirectory(Path.Combine(folder, "scenes"));
         var here = Path.GetRelativePath(folder, Folder).Replace('\\', '/');
+        var own = files.Any(f => f.File.StartsWith("map.w3x/")) ? "" : $"{here}/new/";
+        if (own == "") Directory.CreateDirectory(Path.Combine(folder, "map.w3x"));
         File.WriteAllText(Path.Combine(folder, "mw.json"), $$"""
-            { "name": "Test", "core": "{{here}}/core", "map": "{{here}}/new/map.w3x" }
+            { "name": "Test", "core": "{{here}}/core", "map": "{{own}}map.w3x" }
             """);
         foreach (var (file, text) in files) File.WriteAllText(Path.Combine(folder, file), text);
         return new Project(folder);

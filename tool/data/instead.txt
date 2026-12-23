@@ -4,12 +4,12 @@ spawn: CreateUnit CreateUnitByName CreateUnitAtLoc CreateUnitAtLocByName CreateC
 give or multiply with armor: BlzSetUnitArmor
 give or multiply with speed: SetUnitMoveSpeed
 give or multiply with damage: BlzSetUnitBaseDamage
-give or multiply with height: SetUnitFlyHeight
-give or multiply with size: SetUnitScale
 give(unit, paused, true): PauseUnit BlzPauseUnitEx
 give(unit, invulnerable, true): SetUnitInvulnerable
+give(unit, hidden, true): ShowUnit
 hit or wound: BlzSetEventDamage
-show, only or ask: GetLocalPlayer BlzSendSyncData BlzTriggerRegisterPlayerSyncEvent BlzCreateFrame BlzCreateSimpleFrame BlzCreateFrameByType BlzDestroyFrame
+only or ask: GetLocalPlayer BlzSendSyncData BlzTriggerRegisterPlayerSyncEvent
+BlzFrameSetVisible(frame, false): BlzDestroyFrame
 math.random: SetRandomSeed math.randomseed
 math.atan with two values: math.atan2
 run: coroutine

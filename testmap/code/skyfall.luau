@@ -16,7 +16,7 @@ return spell {
     give(caster, paused, true)
     SetUnitAnimation(caster, "attack slam")
     wait(0.12)
-    glide(caster, c.point, 0.48, 110)
+    more.glide(caster, c.point, 0.48, 110)
     more.flash("Abilities\\Spells\\Orc\\WarStomp\\WarStompCaster.mdl", caster)
     for _, foe in more.foes(caster, 250) do
       more.strike(caster, foe, DAMAGE[c.rank])

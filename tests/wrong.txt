@@ -34,10 +34,10 @@ print(spell { id = "A", name = "x", target = "point", cooldwn = 5, cast = functi
   there is no field cooldwn: did you mean cooldown?
 print(spell { id = "A", name = "x", target = "point", cast = function(c) c.count = 1 end })
   there is no field count: did you mean amount?
-show(Player(0), { kind = "TEXT", hihg = 5 })
-  there is no field hihg: did you mean high?
-show(Player(0), { kind = "TEXT", text = u })
-  Expected this to be '((() -> any) | number | string)?', but got 'unit'
+local luck: Stat<unit, number> = { name = "luck", base = 5, wirte = SetUnitScale } print(luck)
+  there is no field wirte: did you mean write?
+print(distance(u, "camp"))
+  Expected this to be 'Point | rect | widget', but got 'string'
 print(u.name)
   a unit has no name: give it to one of the game's functions, as in GetUnitName(unit)
 local d = died(u):wait() print(place(d.killer).x)
@@ -147,7 +147,7 @@ KillUnt(u)
 CreateUnit(Player(0), 1, 0, 0, 0)
   CreateUnit is not for maps: use spawn
 print(GetLocalPlayer())
-  GetLocalPlayer is not for maps: use show, only or ask
+  GetLocalPlayer is not for maps: use only or ask
 BJDebugMsg('a')
   BJDebugMsg is one of Blizzard.j's: use the game's own function
 count = 5
@@ -177,11 +177,11 @@ local function strong(who) give(who, "damage", 5) end strong(u)
 local function read(who) return get(who, "speed") end read(u)
   write speed without quotes
 local ring = itemType { id = "I000", from = "ratc" } teach(u, ring)
-  Expected this to be 'Spell', but got 'ItemType'
+  Expected this to be 'AbilityType | Spell | string', but got 'ItemType'
 local ring = itemType { id = "I000", from = "ratc" } spawn(ring, Player(0), at(0, 0))
   Expected this to be 'UnitType | string', but got 'ItemType'
-teach(u, "bolt")
-  Expected this to be 'Spell', but got 'string'
+teach(u, 5)
+  Expected this to be 'AbilityType | Spell | string', but got 'number'
 print(itemType { id = "I000", name = "Ring" })
   this Item needs a field from
 PauseUnit(u, true)

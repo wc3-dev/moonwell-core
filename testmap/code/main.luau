@@ -34,7 +34,7 @@ local function wanderer(i: number): ()
   give(u, invulnerable, true)
   while true do
     local to = at(R(-900, 900), R(700, 1100))
-    race(function() glide(u, to, R(0.3, 1.5), if i % 3 == 0 then 120 else nil) end,
+    race(function() more.glide(u, to, R(0.3, 1.5), if i % 3 == 0 then 120 else nil) end,
       function() wait(R(0.2, 2)) end)
     if GetRandomInt(1, 4) == 1 then more.flash(LIGHT, u) end
     wait(R(0.02, 0.3))
@@ -60,7 +60,10 @@ local function captain(what: string, owner: player, x: number): ()
           SetUnitState(hero, UNIT_STATE_MANA, 200)
           BlzEndUnitAbilityCooldown(hero, skyfall.code or 0)
           local foes = more.foes(hero, 600)
-          if #foes > 0 then cast(hero, skyfall, place(foes[GetRandomInt(1, #foes)])) end
+          if #foes > 0 then
+            local aim = place(foes[GetRandomInt(1, #foes)])
+            IssuePointOrder(hero, skyfall.order, aim.x, aim.y)
+          end
           wait(0.8)
         end
       end)
@@ -71,7 +74,7 @@ local function captain(what: string, owner: player, x: number): ()
 end
 
 local function meddler(i: number): ()
-  local numbers = { armor, damage, speed, size, height }
+  local numbers = { armor, damage, speed, attackSpeed, more.size, more.height }
   while true do
     wait(R(0.2, 1))
     local all = near(at(R(-900, 900), R(-300, 300)), 300)
@@ -79,9 +82,9 @@ local function meddler(i: number): ()
     if who then
       detach("meddles", function()
         died(who):ends()
-        local kind = GetRandomInt(1, 6)
-        if kind == 6 then
-          give(who, paused, true)
+        local kind = GetRandomInt(1, 8)
+        if kind > 6 then
+          give(who, if kind == 7 then paused else hidden, true)
         elseif GetRandomInt(0, 1) == 0 then
           give(who, numbers[kind], GetRandomInt(1, 9))
         else
@@ -144,18 +147,18 @@ run("gold", function()
   end
 end)
 
+-- what each computer shows is its own
 for i, p in { A, B } do
-  local function line(y: number, text: () -> string): Frame
-    return { kind = "TEXT", x = 0.01, y = y, wide = 0.18, high = 0.012, text = text }
-  end
-  show(p, {
-    texture = "UI\\Widgets\\ToolTips\\Human\\human-tooltip-background.blp",
-    x = 0.02, y = 0.08, wide = 0.2, high = 0.075, parts = {
-      line(0.010, function() return `player {i} sees this` end),
-      line(0.025, function() return `camera {GetCameraTargetPositionX()}, clock {os.clock()}` end),
-      line(0.040, function() return GetPlayerState(p, PLAYER_STATE_RESOURCE_GOLD) .. " gold" end),
-    },
-  })
+  run("sees", function()
+    while true do
+      only(p, function()
+        local sees = `player {i}, camera {GetCameraTargetPositionX()}, clock {os.clock()}`
+        ClearTextMessages()
+        DisplayTimedTextToPlayer(p, 0, 0, 1, sees)
+      end)
+      wait(0.1)
+    end
+  end)
 end
 
 -- what one computer alone knows decides where a rifleman stands, for everyone

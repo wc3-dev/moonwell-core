@@ -21,4 +21,9 @@
     <None Include="lua/**;data/**;checker/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- A file that is gone here must not stay there. -->
+  <Target Name="Fresh" BeforeTargets="PrepareForBuild">
+    <RemoveDir Directories="$(OutDir)core;$(OutDir)new;$(OutDir)lua" />
+  </Target>
+
 </Project>

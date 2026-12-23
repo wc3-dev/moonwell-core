@@ -21,6 +21,7 @@ public sealed class Words
 
     private readonly string[] _names, _fields;
     private readonly HashSet<string> _handles, _types;
+    private readonly Dictionary<string, string> _above; // a unit is a widget, and that a handle
 
     /// <summary>Takes the names and types that a map has.</summary>
     public Words(string define)
@@ -32,6 +33,8 @@ public sealed class Words
         _fields = [.. types.SelectMany(l => Regex.Matches(l, @"\b\w+(?=: )")).Select(m => m.Value)];
         _handles = [.. All(@"^declare extern type (\w+)"), "number", "string", "boolean", "nil"];
         _types = [.. All(@"^export type (\w+)"), .. _handles];
+        _above = Regex.Matches(define, @"(?m)^declare extern type (\w+) extends (\w+)")
+            .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
     }
 
     /// <summary>
@@ -183,5 +186,13 @@ public sealed class Words
         .Split('|').Select(t => t.Trim()).Where(t => t != "nil")];
 
     // whether one of these types is always one of those, but for nil
-    private static bool Fits(string type, string those) => !Parts(type).Except(Parts(those)).Any();
+    private bool Fits(string type, string those) => Parts(type).All(one =>
+    {
+        while (!Parts(those).Contains(one))
+        {
+            if (!_above.TryGetValue(one, out one!)) return false;
+        }
+
+        return true;
+    });
 }
