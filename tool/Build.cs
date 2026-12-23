@@ -28,7 +28,7 @@ public sealed class Build(Project project, Sources sources, Names names)
     public List<Thing> Find()
     {
         const string load = "load(mw.files['tool/objects.luau'], '=tool/objects.luau')(mw, put)";
-        return Objects.Find("local " + Table([]) + Load("boot"), load, names);
+        return Objects.Find("local " + Table([]) + Load("loops") + Load("boot"), load, names);
     }
 
     /// <summary>Writes the finished map, or one in development that is joined to the tool.</summary>
@@ -41,9 +41,9 @@ public sealed class Build(Project project, Sources sources, Names names)
         var files = Objects.Write(project.Map, things, names);
         foreach (var (name, path) in Project.Files(project.Map)) files.TryAdd(name, File.ReadAllBytes(path));
         foreach (var (name, path) in Project.Files(Path.Combine(project.Folder, "files"))) files[name] = File.ReadAllBytes(path);
-        var own = finished ? "" : Load("link") + Load("scenes") + Load("blanks");
+        var own = finished ? "" : Load("link") + Load("scenes") + Load("blanks") + Load("twin");
         if (kind == Kind.Played) own += "mw.first = true\n";
-        own += Load("boot");
+        own += Load("loops") + Load("boot");
         files["war3map.lua"] = Encoding.UTF8.GetBytes(
             $"{project.Script}\ndo -- from here on it is mw's\nlocal {Table(spells, finished)}{own}end\n");
 
@@ -70,7 +70,7 @@ public sealed class Build(Project project, Sources sources, Names names)
         foreach (var s in spells) text.Append($"mw.spells.{s.Id} = {{ target = '{s.Target}', ranks = {s.Ranks}, order = '{s.Order}' }}\n");
         foreach (var (file, lua) in sources.Lua)
         {
-            if (finished && (file.StartsWith("scenes/") || (file.StartsWith("tool/") && file != "tool/boot.luau"))) continue;
+            if (finished && (file.StartsWith("scenes/") || (file.StartsWith("tool/") && file is not ("tool/loops.luau" or "tool/boot.luau")))) continue;
             text.Append($"mw.files['{file}'] = {Quote(lua)}\n");
         }
 

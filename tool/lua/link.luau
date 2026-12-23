@@ -9,14 +9,26 @@ function mw.tell(line: string): () lines[#lines + 1] = line end
 
 -- A file holds what is preloaded, one `call Preload( "..." )` a line. Closing the text and going on
 -- in a comment makes a line of our own of it.
-local function write(): ()
-  if #lines == 0 then return end
-  local text = table.concat(lines, "\n"):gsub("~", "~~"):gsub("\r", ""):gsub("\n", "~n")
+local function put(name: string, text: string): ()
+  text = text:gsub("~", "~~"):gsub("\r", ""):gsub("\n", "~n")
   PreloadGenClear()
   PreloadGenStart()
   for at = 1, #text, 200 do Preload("\")\n" .. text:sub(at, at + 199) .. "\n//") end
-  PreloadGenEnd("mw\\out-" .. said .. ".txt")
+  PreloadGenEnd("mw\\" .. name .. ".txt")
+end
+
+local function write(): ()
+  if #lines == 0 then return end
+  put("out-" .. said, table.concat(lines, "\n"))
   said, lines = said + 1, {}
+end
+
+-- A loaded game has the numbers of when it was saved, and the game reads no file twice. So both
+-- sides go on with new ones.
+local function loaded(): ()
+  asked = os.time() % 10000000
+  said, lines = asked, { "loaded" }
+  put("loaded", tostring(asked))
 end
 
 local function read(): ()
@@ -136,10 +148,13 @@ end
 
 function mw.start(): ()
   before = world()
-  local beat = 0
+  local loads = CreateTrigger()
+  TriggerRegisterGameEvent(loads, EVENT_GAME_LOADED)
+  TriggerAddAction(loads, loaded)
+  mw.beat = 0
   TimerStart(CreateTimer(), 0.05, true, function()
-    beat += 1
-    if beat % 100 == 0 and #lines == 0 then mw.tell(".") end -- the tool sees that the game goes on
+    mw.beat += 1
+    if mw.beat % 100 == 0 and #lines == 0 then mw.tell(".") end -- the tool sees that the game goes on
     local ok, problem = pcall(read)
     if not ok then mw.tell("ERROR " .. tostring(problem)) end
     if mw.step then mw.step() end

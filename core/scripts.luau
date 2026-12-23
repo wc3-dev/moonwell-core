@@ -6,13 +6,12 @@ export type Script = {
 }
 
 local TICK = 0.02
-local tick, live, started, ending = 0, 0, 0, 0
+local tick, ending = 0, 0
 
 local function new(name: string, parent: Script?, stays: boolean): Script
-  return {
-    name = name, over = false,
-    parent = parent, made = {}, stays = stays, thread = nil, turn = 0, began = tick,
-  }
+  local s = { name = name, parent = parent, stays = stays, made = {}, over = false }
+  s.thread, s.turn, s.began = nil :: thread?, 0, tick
+  return s
 end
 
 local world = new("map", nil, true) -- the whole map: ending it takes everything back
@@ -28,17 +27,14 @@ function inner.forget(list: {any}, entry: any): ()
   end
 end
 
--- What a script started in the moment that it ended never got to do much. That is told once.
+-- What a script starts in the moment that it ends never gets to do much. That is told once.
 local noted: {[string]: boolean} = {}
-local function warn(s: Script): ()
-  for _, child in ipairs(s.made) do
-    local name = if type(child) == "table" and child.began == tick then path(child) else nil
-    if name and not noted[name] then
-      noted[name] = true
-      inner.tell(`NOTE {name} ended as it began, since the script that started it was over: `
-        .. "let that one wait, or use detach")
-    end
-  end
+local function note(child: any): ()
+  local name = if type(child) == "table" and child.began == tick then path(child) else nil
+  if not name or noted[name] then return end
+  noted[name] = true
+  inner.tell(`NOTE {name} ended as it began, since the script that started it was over: `
+    .. "let that one wait, or use detach")
 end
 
 local function resume(s: Script, value: any): ()
@@ -50,18 +46,21 @@ local function resume(s: Script, value: any): ()
     inner.report(problem, path(s))
     stop(s)
   elseif coroutine.status(s.thread :: thread) == "dead" and not s.stays then
-    warn(s)
+    for _, child in ipairs(s.made) do note(child) end
     stop(s)
   end
 end
 
 local function start(name: string, body: () -> (), parent: Script, stays: boolean): Script
   local s = new(name, parent, stays)
+  if parent.over then
+    s.over = true
+    note(s)
+    return s
+  end
   s.thread = coroutine.create(body)
-  started += 1
-  live += 1
   parent.made[#parent.made + 1] = s
-  if parent.over then stop(s) else resume(s) end
+  resume(s)
   return s
 end
 
@@ -75,13 +74,15 @@ function detach(name: string, body: () -> ()): Script return start(name, body, w
 function stop(script: Script): ()
   if script.over then return end
   script.over = true
-  live -= 1
+  local before = current
   while #script.made > 0 do
     local last = table.remove(script.made)
     if type(last) == "table" then stop(last) continue end
+    current = script -- so that what is made now goes at once
     ending += 1
     local ok, problem = pcall(last)
     ending -= 1
+    current = before
     if not ok then inner.report(problem, path(script) .. ", as it ends") end
   end
   if script.parent and not script.parent.over then inner.forget(script.parent.made, script) end
@@ -150,20 +151,13 @@ function each<T>(members: () -> {T}, every: number?): Each<T>
     return run(name, function()
       local scripts: {[T]: Script}, had: {T}, me = {}, {}, current
       while true do
-        local list, here = members(), {} :: {[T]: boolean}
-        for _, m in ipairs(list) do here[m] = true end
-        for _, m in ipairs(had) do
-          if not here[m] then
-            stop(scripts[m])
-            scripts[m] = nil
-          end
-        end
-        had = {}
+        local list, has = members(), {} :: {[T]: Script}
+        for _, m in ipairs(list) do has[m] = scripts[m] end
+        for _, m in ipairs(had) do if not has[m] then stop(scripts[m]) end end
         for _, m in ipairs(list) do
-          if not here[m] then continue end -- it is in the list twice
-          here[m], had[#had + 1] = false, m
-          scripts[m] = scripts[m] or start(name, function() body(m) end, me, true)
+          has[m] = has[m] or start(name, function() body(m) end, me, true)
         end
+        scripts, had = has, { table.unpack(list) }
         wait(every or 0.1)
       end
     end)
@@ -182,7 +176,6 @@ end
 
 inner.world, inner.start, inner.resume = world, start, resume
 function inner.current(): Script return current end
-function inner.counts(): (number, number) return live, started end
 
 ---Runs a function that the game calls, for the map: the game drops an error without a word.
 function inner.safely(what: string, act: () -> ()): ()
@@ -191,28 +184,4 @@ function inner.safely(what: string, act: () -> ()): ()
   local ok, problem = pcall(act)
   current = before
   if not ok then inner.report(problem, what) end
-end
-
-local function byKind(a: any, b: any): boolean
-  if type(a) == type(b) then return a < b end
-  return type(a) == "number"
-end
-
----Lua promises no order for pairs, and two computers may have different ones. This one is fixed.
-function inner.pairs(t: any): () -> (any, any)
-  local keys: {any}, sorted = {}, true
-  for k in inner.rawPairs(t) do
-    local kind = type(k)
-    if kind ~= "number" and kind ~= "string" then
-      error(`a loop over keys of the type {kind} has no fixed order: keep a list beside it`, 2)
-    end
-    keys[#keys + 1] = k
-    sorted = sorted and k == #keys
-  end
-  if not sorted then table.sort(keys, byKind) end
-  local i = 0
-  return function()
-    repeat i += 1 until keys[i] == nil or t[keys[i]] ~= nil
-    return keys[i], t[keys[i]]
-  end
 end

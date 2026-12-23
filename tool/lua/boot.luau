@@ -28,6 +28,7 @@ function mw.fresh(...: string): any
   mw.taken = {} -- the blank spells in use
   local map = mw.load("core/start.luau", _G)()(mw)
   mw.map = map
+  mw.loops(map.names, map.core.now)
   local need, list = loader(map), {} :: {string}
   rawset(map.names, "require", function(name) return need(`code/{name}.luau`) end)
   if mw.ready then mw.ready(map) end

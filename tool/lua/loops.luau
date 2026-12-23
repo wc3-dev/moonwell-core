@@ -1,0 +1,44 @@
+-- What the tool's reader of Luau puts into the loops of a map.
+local mw = ...
+
+local function byKind(a: any, b: any): boolean
+  if type(a) == type(b) then return a < b end
+  return type(a) == "number"
+end
+
+-- Lua promises no order for pairs, and two computers may have different ones. This one is fixed.
+local function ordered(t: any): () -> (any, any)
+  local keys: {any}, sorted = {}, true
+  for k in next, t do
+    local kind = type(k)
+    if kind ~= "number" and kind ~= "string" then
+      error(`a loop over keys of the type {kind} has no fixed order: keep a list beside it`, 2)
+    end
+    keys[#keys + 1] = k
+    sorted = sorted and k == #keys
+  end
+  if not sorted then table.sort(keys, byKind) end
+  local i = 0
+  return function()
+    repeat i += 1 until keys[i] == nil or t[keys[i]] ~= nil
+    return keys[i], t[keys[i]]
+  end
+end
+
+---Gives a map's files what their loops use: `now` tells the time of the game.
+function mw.loops(names: any, now: () -> number): ()
+  local turns, moment = 0, -1
+  -- called at each turn: a loop that goes on while the game's time stands still is stopped
+  rawset(names, "LOOP", function(): ()
+    turns += 1
+    if turns < 3000000 then return end
+    local stuck = moment == now()
+    turns, moment = 0, now()
+    if stuck then error("a loop that never waits", 2) end
+  end)
+  rawset(names, "ITER", function(list: any, state: any, first: any): (any, any, any)
+    if type(list) == "table" then return ordered(list), nil, nil end
+    return list, state, first
+  end)
+  rawset(names, "pairs", ordered)
+end

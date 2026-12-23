@@ -26,9 +26,22 @@ function distance(a: Where, b: Where): number
   return math.sqrt((q.x - p.x) ^ 2 + (q.y - p.y) ^ 2)
 end
 
+-- The units that were removed in this moment. The game still has them until its next one.
+local removed: {[unit]: boolean}, moment = {}, 0
+
 ---Whether a unit lives. False for one that has been removed.
 function alive(unit: unit): boolean
+  if removed[unit] and moment == now() then return false end
   return GetUnitTypeId(unit) ~= 0 and GetWidgetLife(unit) > 0.405
+end
+
+---Removes a unit, and with it its script and all that scripts gave it.
+function inner.remove(u: unit): ()
+  if moment ~= now() then removed, moment = {}, now() end
+  removed[u] = true
+  inner.forgetNumbers(u)
+  inner.removed(u)
+  RemoveUnit(u)
 end
 
 local group = own(CreateGroup(), DestroyGroup) -- made at the start, so that views can use it

@@ -50,6 +50,13 @@ bool Run()
                 return session.Start(new Look(true, "classic", 1280, 720), false) && session.Scenes(one);
             }
 
+        case "twin":
+            if (Pipe.Open) throw new Problem("a game is open: `mw stop` closes it");
+            using (var session = new Session(new Project(Here()), Console.WriteLine))
+            {
+                return session.Twin(one);
+            }
+
         case "build":
             using (var session = new Session(new Project(Here()), Console.WriteLine))
             {

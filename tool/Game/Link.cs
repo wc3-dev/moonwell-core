@@ -16,10 +16,10 @@ public sealed partial class Link
     public Link()
     {
         Directory.CreateDirectory(_folder);
-        foreach (var file in Directory.GetFiles(_folder, "*.txt").Where(f => Ours().IsMatch(Path.GetFileName(f)))) File.Delete(file);
+        foreach (var file in Directory.GetFiles(_folder).Where(f => Ours().IsMatch(Path.GetFileName(f)))) File.Delete(file);
     }
 
-    [GeneratedRegex(@"^(in|out)-\d+\.(txt|new)$")]
+    [GeneratedRegex(@"^((in|out)-\d+|loaded)\.(txt|new)$")]
     private static partial Regex Ours();
 
     /// <summary>When the map last said anything.</summary>
@@ -50,29 +50,32 @@ public sealed partial class Link
     public List<string> Hear()
     {
         var lines = new List<string>();
+        if (Read("loaded") is { } number) (_asked, _heard) = (int.Parse(number) - 1, int.Parse(number));
         for (; ; _heard++)
         {
-            var file = Path.Combine(_folder, $"out-{_heard}.txt");
-            string text;
-            try
-            {
-                text = File.ReadAllText(file, Encoding.Latin1).Replace("\r", "");
-                if (!text.Contains("endfunction")) return lines; // still being written
-                File.Delete(file);
-            }
-            catch (IOException)
-            {
-                return lines;
-            }
-
-            lines.AddRange(Said(text).Split('\n'));
+            if (Read($"out-{_heard}") is not { } text) return lines;
+            lines.AddRange(text.Split('\n'));
             Silent.Restart();
         }
     }
 
-    // The map's text lies in pieces between `call Preload( "")` and `//" )`.
-    private static string Said(string file)
+    // What the map has written, once. Its text lies in pieces between `call Preload( "")` and `//" )`.
+    private string? Read(string name)
     {
+        var path = Path.Combine(_folder, name + ".txt");
+        if (!File.Exists(path)) return null;
+        string file;
+        try
+        {
+            file = File.ReadAllText(path, Encoding.Latin1).Replace("\r", "");
+            if (!file.Contains("endfunction")) return null; // still being written
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+
         var text = new StringBuilder();
         var ours = false;
         foreach (var line in file.Split('\n'))

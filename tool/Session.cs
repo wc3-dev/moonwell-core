@@ -13,6 +13,7 @@ public sealed class Session : IDisposable
     private readonly Build _build;
     private readonly HashSet<string> _told = []; // what has been said of new units and the like
     private Warcraft? _game;
+    private Twin? _twin;
 
     public Session(Project project, Action<string> say)
     {
@@ -69,12 +70,12 @@ public sealed class Session : IDisposable
 
     private void Tell(string line)
     {
-        if (line != "." && !line.StartsWith('=')) Say(line);
+        if (line != "." && !line.StartsWith('=')) (_twin?.Hears(line) == true ? null : Say)?.Invoke(line);
     }
 
     // Asks the map and waits for its answer. The map says something every few seconds: one that
     // doesn't has been paused, or is stuck.
-    private string Ask(string lua)
+    private string Ask(string lua, Func<bool>? enough = null)
     {
         var (link, paused) = (Game.Link, false);
         var id = link.Ask(lua);
@@ -88,7 +89,7 @@ public sealed class Session : IDisposable
                 else Tell(line);
             }
 
-            if (answer != null) return answer;
+            if (answer != null || enough?.Invoke() == true) return answer ?? "";
             var silent = link.Silent.Elapsed.TotalSeconds;
             if (!Open || silent > 40) throw new Problem(Open ? "the game no longer goes on" : "the game has closed");
             if (silent > 12 && !paused)
@@ -99,6 +100,32 @@ public sealed class Session : IDisposable
 
             Thread.Sleep(4);
         }
+    }
+
+    /// <summary>Plays the map or its scenes as two different players. Says whether both came to the same.</summary>
+    public bool Twin(string scenes)
+    {
+        if (!Check()) return false;
+        var map = Path.Combine(Path.GetTempPath(), "mw", "map.w3x");
+        _game?.Dispose();
+        _build.Write(map, Kind.Waiting);
+        _sources.Take();
+        var twin = _twin = new Twin();
+        foreach (var second in new[] { false, true })
+        {
+            var look = second ? new Look(true, "reforged", 1280, 720) : new Look(true, "classic", 800, 600);
+            Say($"as player {(second ? 2 : 1)}, in {look.Graphics} graphics");
+            using (_game = new Warcraft(map, look, Say))
+            {
+                var answers = second ? "{" + string.Join(", ", twin.Answers.Select(Build.Quote)) + "}" : "nil";
+                Ask($"mw.twin($ID, {Build.Quote(scenes)}, 60, {answers})", () => twin.Differs != null);
+            }
+
+            twin.Second = true;
+        }
+
+        Say(twin.Differs ?? $"the same in all {twin.Looks} looks, two each second");
+        return twin.Differs == null && twin.Looks > 0;
     }
 
     // The Lua that gives the open map the files that have changed.
@@ -143,7 +170,7 @@ public sealed class Session : IDisposable
         var parts = answer.Split(' ');
         if (parts.Length != 4) throw new Problem(answer);
         Say(parts[0] == "0" ? $"no scene has \"{which}\" in its name or file"
-            : $"{parts[0]} scenes, {parts[2]} checks, {parts[1]} failed, {parts[3]} s");
+            : $"scenes: {parts[0]}, checks: {parts[2]}, failed: {parts[1]}, in {parts[3]} s");
         return parts[0] != "0" && parts[1] == "0";
     }
 

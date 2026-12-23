@@ -66,14 +66,6 @@ local function live(u: unit): ()
   end, inner.world, true) -- what it gave stays until the unit dies
 end
 
----Removes a unit, and with it its script and all that scripts gave it.
-function inner.remove(u: unit): ()
-  local script = living[u]
-  if script then stop(script) end
-  inner.forgetNumbers(u)
-  RemoveUnit(u)
-end
-
 ---- spells ----
 
 local byCode: {[number]: Spell}, taught: {[number]: Stat<unit, boolean>} = {}, {}
@@ -132,15 +124,11 @@ function inner.listen(): ()
     end)
   end)
 
-  local everywhere, bounds, there = CreateRegion(), GetWorldBounds(), CreateGroup()
-  RegionAddRect(everywhere, bounds)
-  own(everywhere, RemoveRegion)
-  local function comes(t: trigger) TriggerRegisterEnterRegion(t, everywhere, nil) end
+  local all, bounds = own(CreateRegion(), RemoveRegion), own(GetWorldBounds(), RemoveRect)
+  RegionAddRect(all, bounds)
+  local function comes(t: trigger) TriggerRegisterEnterRegion(t, all, nil) end
   inner.hear(comes, "a unit comes", function() live(GetTriggerUnit()) end)
-  GroupEnumUnitsInRect(there, bounds, nil)
-  for i = 0, BlzGroupGetSize(there) - 1 do live(BlzGroupUnitAt(there, i)) end
-  DestroyGroup(there)
-  RemoveRect(bounds)
+  for _, u in ipairs(near(at(0, 0), 100000)) do live(u) end -- those that are there already
 
   detach("the fallen", function()
     while true do

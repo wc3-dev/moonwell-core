@@ -29,6 +29,7 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
     private readonly SortedDictionary<string, Source> _all = new(StringComparer.Ordinal);
     private readonly HashSet<string> _waiting = []; // changed since Take
     private readonly HashSet<string> _unchecked = []; // changed since Problems
+    private readonly List<string> _gone = []; // files that the checker still knows
     private Checker? _checker;
     private string _defined = "";
     private List<string> _known = [];
@@ -92,6 +93,7 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
 
         foreach (var file in gone)
         {
+            _gone.Add(_all[file].Module);
             _all.Remove(file);
             _waiting.Add(file);
             _unchecked.Add(file);
@@ -141,7 +143,7 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         var source = new Source("do", "", "do", true);
         try
         {
-            source.Text = "return " + code;
+            source.Text = $"return select(1, {code})"; // so that an error in it has a line
             source.Read = Luau.Read("do", source.Text, true);
         }
         catch (CodeError)
@@ -164,10 +166,14 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
     {
         if (use.Written) return $"{use.Name} is not known here: write `local {use.Name}`";
         if (names.Missing(use.Name) is { } missing) return missing;
-        if (source.File.StartsWith("scenes/")) return null;
-        if (use.Name is "scene" or "check" or "errors") return $"{use.Name} is only for the files in scenes/";
-        return source.File == "code/main.luau" && names.Makes(use.Name)
-            ? $"{use.Name} belongs in a file of its own: the map's data is there before main.luau plays" : null;
+        var scene = source.File.StartsWith("scenes/");
+        if (use.Name is "scene" or "check" or "errors")
+        {
+            return scene ? null : $"{use.Name} is only for the files in scenes/";
+        }
+
+        return (scene || source.File == "code/main.luau") && names.Makes(use.Name)
+            ? $"{use.Name} belongs in a file of its own in code/: the map has its data before it plays" : null;
     }
 
     private List<Found> Check()
@@ -190,8 +196,10 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
         var ours = _all.Values.Where(s => s.Map || project.OwnCore).ToList();
         var set = ours.Where(s => _unchecked.Contains(s.File))
             .Select(s => new Module(s.Module, s.Text, s.Map ? "map" : "core")).ToList();
+        var gone = _gone.Except(ours.Select(s => s.Module)).ToList();
         _unchecked.Clear();
-        return _checker!.Check(ours.Select(s => s.Module), set, null, define);
+        _gone.Clear();
+        return _checker!.Check(ours.Select(s => s.Module), set, gone, define);
     }
 
     [GeneratedRegex(@"^declare (?:function )?(\w+)", RegexOptions.Multiline)]

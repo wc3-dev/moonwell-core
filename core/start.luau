@@ -4,14 +4,13 @@
 -- define is there for maps. A map's files see these names and the game's functions, with a guard on
 -- those that one computer must not do alone.
 
-export type Setup = {
-  load: (file: string, seen: any) -> () -> any, -- a file of the core, to run with these names
-  tell: (string) -> (), -- where errors and prints go
-  natives: {[string]: string}, -- the names of the game's functions, by what they do
-  spells: any, -- the spells that the open map has: id -> { target, ranks, order }
-  blank: (any) -> (), fit: (unit, any) -> (), -- for spells newer than the open map
-  frames: any, -- frames of code that has ended
-}
+-- What it takes:
+--   load(file, seen)  a file of the core as a function, to run with these names
+--   tell(text)        where errors and prints go
+--   natives           the names of the game's functions, by what they do: changes, own, private
+--   spells            the spells that the open map has: id -> { target, ranks, order }
+--   blank(spell), fit(unit, spell)  for spells that are newer than the open map
+--   frames            the frames of code that has ended, to use again
 
 -- the core's names that change the game
 local CHANGES = "run detach stop wait waitUntil race each during atEnd own happen give multiply "
@@ -21,49 +20,38 @@ local LUA = "assert error getmetatable ipairs pcall rawequal rawget rawlen rawse
   .. "table tonumber tostring type utf8"
 -- those that call the map back, where the game drops an error without a word
 local CALLS = "ForGroup ForForce EnumDestructablesInRect EnumItemsInRect"
+-- what code may do for the game, for one computer's eyes, and for one computer
+local MAY: any = {
+  game = { changes = true, own = true }, look = { private = true },
+  own = { own = true, private = true },
+}
 local WHY: {[string]: string} = {
   changes = " changes the game, and here only one computer would do it",
   own = " does something, and this may only look: use only()",
   private = " differs from computer to computer: use it in show(), only() or ask()",
 }
 
-return function(setup: Setup): any
+return function(setup: any): any
   local raw = _G :: any
   local inner: any, core: any, names: any, known: any = {}, {}, {}, {}
   inner.tell, inner.spells, inner.frames = setup.tell, setup.spells, setup.frames
-  inner.blank, inner.fit, inner.rawPairs, inner.errors = setup.blank, setup.fit, raw.pairs, {}
+  inner.blank, inner.fit, inner.errors = setup.blank, setup.fit, {}
   function inner.report(problem: any, where: string): ()
     inner.errors[#inner.errors + 1] = `{problem} (in {where})`
     setup.tell("ERROR " .. inner.errors[#inner.errors])
   end
 
-  local turns = 0 -- a loop that turns three million times without the game going on is stopped
-  function names.LOOP(): ()
-    turns += 1
-    if turns < 3000000 then return end
-    turns = 0
-    error("a loop that never waits", 2)
-  end
-  function names.ITER(list: any, state: any, first: any): (any, any, any)
-    if type(list) == "table" then return inner.pairs(list), nil, nil end
-    return list, state, first
-  end
-
-  for name, value in next, raw do core[name] = value end
-  core.inner = inner
-  for name in next, core do known[name] = true end
+  for name, value in next, raw do core[name], known[name] = value, true end
+  core.inner, known.inner = inner, true
   for _, name in ipairs { "scripts", "events", "numbers", "world", "objects", "player" } do
     setup.load(`core/{name}.luau`, core)()
   end
 
   ---- the names that a map's files see ----
 
-  local function guard(name: string, act: any, kind: string, native: boolean): ()
-    names[name] = function(...)
-      local mode = inner.mode
-      local may = kind ~= "private"
-      if mode ~= "game" then may = not may or (kind == "own" and mode == "own") end
-      if not may then error(name .. WHY[kind], 2) end
+  local function guard(name: string, act: any, kind: string, native: boolean?): any
+    return function(...)
+      if not MAY[inner.mode][kind] then error(name .. WHY[kind], 2) end
       if not native then return act(...) end
       local ok, value = pcall(act, ...)
       if ok then return value end
@@ -75,12 +63,12 @@ return function(setup: Setup): any
   for name in LUA:gmatch("%S+") do names[name] = raw[name] end
   for kind in next, WHY do
     for name in setup.natives[kind]:gmatch("%S+") do
-      if raw[name] then guard(name, raw[name], kind, true) end
+      if raw[name] then names[name] = guard(name, raw[name], kind, true) end
     end
   end
   for name, value in next, core do if not known[name] then names[name] = value end end
-  for name in CHANGES:gmatch("%S+") do guard(name, core[name], "changes", false) end
-  guard("RemoveUnit", inner.remove, "changes", false)
+  for name in CHANGES:gmatch("%S+") do names[name] = guard(name, core[name], "changes") end
+  names.RemoveUnit = guard("RemoveUnit", inner.remove, "changes")
   for name in CALLS:gmatch("%S+") do
     names[name] = function(what, a, b)
       local function safe(act: any): any
@@ -90,13 +78,11 @@ return function(setup: Setup): any
     end
   end
 
-  names.pairs, names.math, names.os = inner.pairs, {}, {}
+  names.math, names.os = {}, {}
   for name, value in next, raw.math do names.math[name] = value end
-  guard("math.random", raw.math.random, "changes", false)
-  names.math.random = names["math.random"]
-  for name in ("clock date time"):gmatch("%S+") do
-    guard("os." .. name, raw.os[name], "private", false)
-    names.os[name] = names["os." .. name]
+  names.math.random = guard("math.random", raw.math.random, "changes")
+  for _, name in ipairs { "clock", "date", "time" } do
+    names.os[name] = guard("os." .. name, raw.os[name], "private")
   end
   function names.setmetatable(t: any, meta: any): any
     if meta and (meta.__gc or meta.__mode) then error("__gc and __mode differ by computer", 2) end
@@ -124,10 +110,7 @@ return function(setup: Setup): any
   function map.play(name: string, body: () -> ()): any
     local clock = CreateTimer()
     core.own(clock, function() DestroyTimer(clock) end)
-    TimerStart(clock, 0.02, true, function()
-      turns = 0
-      inner.safely("the clock", inner.step)
-    end)
+    TimerStart(clock, 0.02, true, function() inner.safely("the clock", inner.step) end)
     inner.listen()
     return inner.start(name, body, inner.world, true)
   end
