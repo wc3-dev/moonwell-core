@@ -34,7 +34,7 @@ public sealed class Names
     public Names(string folder)
     {
         string Data(string name) => File.ReadAllText(Path.Combine(folder, "data", name)).Replace("\r", "");
-        _natives = Data("natives.d.luau");
+        _natives = Data("natives.d.luau") + Data("lua.d.luau"); // Luau's own math differs from Lua's
         Lists = Data("natives.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(l => l.Split(' ', 2)).ToDictionary(l => l[0], l => l[1]);
         _blizzard = [.. Lists["blizzard"].Split(' ')];

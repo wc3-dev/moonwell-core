@@ -140,34 +140,42 @@ function waitUntil<T>(see: () -> T?, every: number?): T
   end
 end
 
----Runs the body for each member of a list, and ends it when the member is no longer in it.
-function each<T>(name: string, members: () -> {T}, body: (T) -> (), every: number?): ()
-  run(name, function()
-    local scripts: {[T]: Script}, had: {T}, me = {}, {}, current
-    while true do
-      local list, here = members(), {} :: {[T]: boolean}
-      for _, m in ipairs(list) do here[m] = true end
-      for _, m in ipairs(had) do
-        if not here[m] then
-          stop(scripts[m])
-          scripts[m] = nil
+export type Each<T> = { run: (self: Each<T>, name: string, body: (T) -> ()) -> Script }
+export type During = { run: (self: During, name: string, body: () -> ()) -> Script }
+
+---The members of a list that is looked at again and again. With `:run(name, body)` each of them has
+---a script of its own, which ends when it is no longer in the list.
+function each<T>(members: () -> {T}, every: number?): Each<T>
+  local function go(_: any, name: string, body: (T) -> ()): Script
+    return run(name, function()
+      local scripts: {[T]: Script}, had: {T}, me = {}, {}, current
+      while true do
+        local list, here = members(), {} :: {[T]: boolean}
+        for _, m in ipairs(list) do here[m] = true end
+        for _, m in ipairs(had) do
+          if not here[m] then
+            stop(scripts[m])
+            scripts[m] = nil
+          end
         end
+        had = {}
+        for _, m in ipairs(list) do
+          if not here[m] then continue end -- it is in the list twice
+          here[m], had[#had + 1] = false, m
+          scripts[m] = scripts[m] or start(name, function() body(m) end, me, true)
+        end
+        wait(every or 0.1)
       end
-      had = {}
-      for _, m in ipairs(list) do
-        if not here[m] then continue end -- it is in the list twice
-        here[m], had[#had + 1] = false, m
-        scripts[m] = scripts[m] or start(name, function() body(m) end, me, true)
-      end
-      wait(every or 0.1)
-    end
-  end)
+    end)
+  end
+  return { run = go }
 end
 
 local HERE: {boolean}, GONE: {boolean} = { true }, {}
----Runs the body for as long as something holds, and again when it holds again.
-function during(name: string, holds: () -> boolean, body: () -> (), every: number?): ()
-  each(name, function() return if holds() then HERE else GONE end, function() body() end, every)
+---Something that holds or not. With `:run(name, body)` the body runs while it holds, and again each
+---time that it holds again.
+function during(holds: () -> boolean, every: number?): During
+  return each(function() return if holds() then HERE else GONE end, every) :: any
 end
 
 ---- for the rest of the core ----

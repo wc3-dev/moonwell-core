@@ -53,6 +53,14 @@ public sealed class Session : IDisposable
         return true;
     }
 
+    /// <summary>Writes a map that waits for the tool.</summary>
+    public bool Pack(string file)
+    {
+        if (!Check()) return false;
+        _build.Write(file, Kind.Waiting);
+        return true;
+    }
+
     /// <summary>Tells what the map has said by itself.</summary>
     public void Hear()
     {

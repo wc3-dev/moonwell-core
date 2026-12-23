@@ -8,7 +8,7 @@ local warden = { helpersEvery = 20, fireEvery = 8, fireLasts = 5 } -- the scenes
 local function burn(by: unit, spot: Point): ()
   run("fire", function()
     for i = 1, 10 do effect(FIRE, around(spot, 150, i * 36)) end
-    each("burning", function() return more.foes(by, 220, spot) end, function(who)
+    each(function() return more.foes(by, 220, spot) end):run("burning", function(who)
       while true do
         more.strike(by, who, 15)
         wait(0.5)

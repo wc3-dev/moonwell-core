@@ -21,6 +21,7 @@ Happening.__index = Happening
 
 -- One that asks for both is kept under `to`, and looks at `by` when it happens.
 function Happening.listen(self: any, hear: (any) -> ()): () -> ()
+  if inner.mode ~= "game" then error(`{self.record.name}: only one computer would hear it`, 3) end
   local r: Record, to, by = self.record, self.to, self.by
   local begin = r.start
   r.start = nil

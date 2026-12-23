@@ -29,7 +29,7 @@ scene("skyfall leaps, hurts and dazes", function()
   wait(1.1)
   check("and quick again after a second", close(GetUnitMoveSpeed(grunts[1]), walks))
   check("the hero stands free on the ground",
-    not IsUnitPaused(hero) and close(GetUnitFlyHeight(hero), 0), GetUnitFlyHeight(hero))
+    not get(hero, paused) and close(GetUnitFlyHeight(hero), 0), GetUnitFlyHeight(hero))
 end)
 
 scene("a caster killed in the air leaves nothing behind", function()

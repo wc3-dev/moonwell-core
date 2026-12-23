@@ -58,6 +58,12 @@ bool Run()
                 return file != null;
             }
 
+        case "pack" when one != "": // a map as `mw play` makes it, for a look without the game
+            using (var session = new Session(new Project(Here()), Console.WriteLine))
+            {
+                return session.Pack(Path.GetFullPath(one));
+            }
+
         case "generate" when one != "": // for a new version of the game: writes tool/data
             Console.WriteLine(Generate.All(Paths.Game, one));
             return true;

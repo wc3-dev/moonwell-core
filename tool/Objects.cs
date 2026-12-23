@@ -74,7 +74,7 @@ public static class Objects
                 var name = line[17..line.IndexOf('(')];
                 text.Append($"function {name}() return {Value(line[(line.LastIndexOf("): ") + 3)..])} end\n");
             }
-            else if (line.StartsWith("declare ") && line.IndexOf(": ") is var at and > 0 && !line.Contains('('))
+            else if (line.StartsWith("declare ") && line.IndexOf(": ") is var at and > 0 && !line.Contains('(') && !line.EndsWith('{'))
             {
                 text.Append($"{line[8..at]} = {Value(line[(at + 2)..])}\n");
             }

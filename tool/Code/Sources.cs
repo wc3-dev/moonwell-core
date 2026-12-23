@@ -215,7 +215,9 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
             return $"there is no code/{file}.luau";
         }
 
-        return text;
+        text = Regex.Replace(text, "; there is no corresponding overload for __\\w+", "");
+        return !Regex.IsMatch(text, @"\bunknown\b") ? text
+            : $"{text}. The checker can't tell what one of them is: write its type, as in function(who: unit)";
     }
 
     public void Dispose() => _checker?.Dispose();

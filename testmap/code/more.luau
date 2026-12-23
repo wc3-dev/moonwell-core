@@ -19,6 +19,19 @@ function more.flash(model: string, where: Where): ()
   DestroyEffect(AddSpecialEffect(model, place(where).x, place(where).y))
 end
 
+---Holds an entry in a list for as long as the running script lasts.
+function more.keep<T>(list: {T}, entry: T): ()
+  list[#list + 1] = entry
+  atEnd(function()
+    for i, e in list do
+      if e == entry then
+        table.remove(list, i)
+        return
+      end
+    end
+  end)
+end
+
 ---Waits for the next basic attack of a unit that lands.
 function more.landed(by: unit): Hit
   local h: Hit
