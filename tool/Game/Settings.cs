@@ -14,6 +14,7 @@ public sealed class Settings : IDisposable
     private static readonly string Mine =
         Path.Combine(Paths.Of(Environment.SpecialFolder.LocalApplicationData), "Moonwell");
 
+    private const string Ours = "mw: ";
     private readonly FileStream _lock;
     private readonly FileInfo _file = new(Path.Combine(Paths.Documents, "War3Preferences.txt"));
     private readonly string _mark = Path.Combine(Mine, "mw.settings"); // while it can't be written
@@ -39,7 +40,7 @@ public sealed class Settings : IDisposable
             }
             catch (IOException)
             {
-                who = "another tool's Warcraft III";
+                who = Holder(path);
             }
 
             held?.Dispose();
@@ -50,7 +51,8 @@ public sealed class Settings : IDisposable
 
         _lock.SetLength(0);
         var (process, now) = (Environment.ProcessId, DateTime.UtcNow);
-        _lock.Write(Encoding.UTF8.GetBytes($"mw\nprocess {process}\nsince {now:O}\n"));
+        var mine = $"{Ours}{Environment.CurrentDirectory}";
+        _lock.Write(Encoding.UTF8.GetBytes($"{mine}\nprocess {process}\nsince {now:O}\n"));
         _lock.Flush();
         // when the terminal's window is closed there is no time for more than this
         _closed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Free());
@@ -58,6 +60,21 @@ public sealed class Settings : IDisposable
         if (!_file.Exists || _file.IsReadOnly) return;
         File.WriteAllText(_mark, _file.FullName);
         _file.IsReadOnly = true;
+    }
+
+    // Who holds the lock, by its first line.
+    private static string Holder(string path)
+    {
+        const string Other = "another tool's Warcraft III";
+        try
+        {
+            var line = Project.Text(path).Split('\n')[0];
+            return line.StartsWith(Ours) ? $"the game on {line[Ours.Length..]}" : Other;
+        }
+        catch (IOException)
+        {
+            return Other;
+        }
     }
 
     private void Free()

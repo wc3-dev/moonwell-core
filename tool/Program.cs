@@ -30,24 +30,25 @@ bool Run()
     var options = args.Where(a => a.StartsWith("--")).ToArray();
     var words = args.Except(options).ToArray();
     var one = words.Length > 1 ? words[1] : "";
+    var open = Pipe.Open(Here());
     switch (words.FirstOrDefault())
     {
         case "new" when one != "":
             return New(one);
         case "play":
-            return Pipe.Open ? Ask(["play", .. options]) : Play(Looks(options));
+            return open ? Ask(["play", .. options]) : Play(Looks(options));
         case "stop":
-            return !Pipe.Open || Ask(["stop"]);
+            return !open || Ask(["stop"]);
         case "do" when one != "":
             return Ask(["do", one]);
         case "look":
             return Ask(["look", Path.GetFullPath(one == "" ? "look" : one)]);
-        case "scene" when Pipe.Open:
+        case "scene" when open:
             return Ask(["scene", one]);
         case "scene":
             return With(s => s.Start(new Look(true, "classic", 1280, 720), false) && s.Scenes(one));
         case "twin":
-            if (Pipe.Open) throw new Problem("a game is open: `mw stop` closes it");
+            if (open) throw new Problem("a game is open: `mw stop` closes it");
             return With(s => s.Twin(one));
         case "build":
             return With(s => s.Finish());
@@ -70,7 +71,7 @@ bool With(Func<Session, bool> act)
 
 bool Ask(string[] asked)
 {
-    if (!Pipe.Open) throw new Problem("no game is open: `mw play` opens one");
+    if (!Pipe.Open(Here())) throw new Problem("no game is open here: `mw play` opens one");
     return Pipe.Ask(Here(), asked, Console.WriteLine);
 }
 
@@ -120,7 +121,7 @@ static bool Play(Look look)
     var ended = false;
     Console.CancelKeyPress += (_, e) => e.Cancel = ended = true;
     using var saves = new Saves(project);
-    var requests = Pipe.Serve();
+    var requests = Pipe.Serve(project.Folder);
     while (!ended && session.Open)
     {
         session.Hear();
@@ -136,11 +137,6 @@ static bool Play(Look look)
             var well = false;
             try
             {
-                if (request.Folder != project.Folder)
-                {
-                    throw new Problem($"the open game plays {project.Folder}");
-                }
-
                 var asked = request.Asked;
                 if (asked is ["play", _, ..]) look = Looks(asked);
                 well = asked switch
