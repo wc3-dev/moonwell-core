@@ -2,8 +2,12 @@ using System.Diagnostics;
 
 namespace Mw.Game;
 
-/// <summary>How a game is opened.</summary>
-public sealed record Look(bool Hidden = false, string? Graphics = null, int Wide = 0, int High = 0);
+/// <summary>How a game is opened: hidden or not, in which graphics, and in which size.</summary>
+public sealed record Look(bool Hidden = false, string? Graphics = null, int Wide = 0, int High = 0)
+{
+    /// <summary>The game's three kinds of graphics, by the numbers it knows them by.</summary>
+    public static readonly string[] Kinds = ["classic", "reforged", "definitive"];
+}
 
 /// <summary>A Warcraft III with a map open in it.</summary>
 public sealed class Warcraft : IDisposable
@@ -34,7 +38,7 @@ public sealed class Warcraft : IDisposable
         Link = new Link();
         _open.Restart();
         var options = "-launch -nowfpause -windowmode windowedfullscreen";
-        options += look.Graphics switch { "classic" => " -hd 0", "reforged" => " -hd 2", _ => "" };
+        if (look.Graphics != null) options += $" -hd {Array.IndexOf(Look.Kinds, look.Graphics)}";
         _job = new Job(program, $"{options} -loadfile \"{Map}\"", look.Hidden);
         try
         {

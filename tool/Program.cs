@@ -5,7 +5,8 @@ using Mw.Game;
 const string help = """
     mw new <name>         makes a folder with a small map that plays
     mw play               opens the game on the map, and plays it again at each save
-                          --hidden: nothing shows. --classic, --reforged: the graphics
+                          --hidden: nothing of it shows
+                          --classic, --reforged, --definitive: the graphics
     mw scene [name]       plays the scenes with that in their name or file, or all
     mw do "<code>"        runs code in the open game and prints what it returns
     mw look [file]        saves a picture of the open game
@@ -73,8 +74,8 @@ bool Ask(string[] asked)
     return Pipe.Ask(Here(), asked, Console.WriteLine);
 }
 
-static Look Looks(string[] options) => new(options.Contains("--hidden"),
-    options.Contains("--classic") ? "classic" : options.Contains("--reforged") ? "reforged" : null);
+static Look Looks(string[] options) =>
+    new(options.Contains("--hidden"), Look.Kinds.FirstOrDefault(k => options.Contains("--" + k)));
 
 // The map's folder: this one or the nearest above it.
 static string Here()
@@ -114,11 +115,8 @@ static bool Play(Look look)
 {
     var project = new Project(Here());
     using var session = new Session(project, Console.WriteLine);
-    var opened = Stopwatch.StartNew();
     if (!session.Start(look, true)) return false;
-    Console.WriteLine($"open after {opened.Elapsed.TotalSeconds:0} s: a save plays the map again, "
-        + "Ctrl+C closes the game");
-
+    Console.WriteLine("Ctrl+C closes the game");
     var ended = false;
     Console.CancelKeyPress += (_, e) => e.Cancel = ended = true;
     using var saves = new Saves(project);

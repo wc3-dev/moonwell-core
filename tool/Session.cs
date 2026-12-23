@@ -54,7 +54,9 @@ public sealed class Session : IDisposable
         _sources.Take();
         _told.Clear();
         _game = new Warcraft(f => _build.Write(f, main ? Kind.Played : Kind.Waiting), look, Say);
-        if (main) Hear();
+        if (!main) return true;
+        Say($"open after {_game.Seconds:0} s: a save plays the map again");
+        Hear();
         return true;
     }
 
