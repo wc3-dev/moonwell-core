@@ -210,6 +210,11 @@ public sealed partial class Sources(Project project, Names names) : IDisposable
     {
         if (use.Written) return $"{use.Name} is not known here: write `local {use.Name}`";
         if (names.Missing(use.Name) is { } missing) return missing;
+        if (use.Alone && Names.Needs(use.Name) is { } call)
+        {
+            return $"{use.Name}() does nothing by itself: call {call} on it";
+        }
+
         var scene = source.File.StartsWith("scenes/");
         if (use.Name is "scene" or "check" or "errors")
         {

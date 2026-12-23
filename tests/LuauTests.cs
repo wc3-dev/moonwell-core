@@ -191,6 +191,20 @@ public sealed class LuauTests
         Assert.Contains(new Use("run", 3, true), read.Globals);
     }
 
+    [Theory]
+    [InlineData("a(b(1), (2))", true)]
+    [InlineData("a()", true)]
+    [InlineData("a():b()", false)]
+    [InlineData("a()()", false)]
+    [InlineData("a.b()", false)]
+    [InlineData("local a a()", false)]
+    [InlineData("print(a())", false)]
+    public void ACallThatIsAWholeStatementIsKnown(string code, bool alone)
+    {
+        var globals = Luau.Read("test.luau", code).Globals;
+        Assert.Equal(alone, globals.Contains(new Use("a", 1, false, true)));
+    }
+
     [Fact]
     public void ReturnsInTheHeadOfALoopOrAnIfAreKnown()
     {

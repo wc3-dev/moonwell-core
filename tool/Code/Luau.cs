@@ -10,8 +10,11 @@ public sealed record LuaFile(
     string Lua, List<Use> Globals, List<string> Requires, List<string> Declares,
     HashSet<(int Line, int Column)> Returns);
 
-/// <summary>A name that no local stands for, and whether the file sets it.</summary>
-public readonly record struct Use(string Name, int Line, bool Written);
+/// <summary>
+/// A name that no local stands for, whether the file sets it, and whether a call of it is a whole
+/// statement, so that what it gives is lost.
+/// </summary>
+public readonly record struct Use(string Name, int Line, bool Written, bool Alone = false);
 
 /// <summary>
 /// Turns Luau into the Lua that the game runs, in one pass that writes as it reads. Every line
@@ -478,6 +481,8 @@ public sealed class Luau
         if (!Is("=") && !Is(","))
         {
             if (kind != Value.Call) throw Wrong($"{Here} was not expected");
+            var ours = _globals.Count > start && _globals[start].Name == _tokens[first].Text;
+            if (ours && Pair(first + 1)) _globals[start] = _globals[start] with { Alone = true };
             return;
         }
 
@@ -490,6 +495,20 @@ public sealed class Luau
         {
             _declares.Add($"declare {_tokens[first].Text}: {Source(_cast.From, _cast.To)}");
         }
+    }
+
+    // whether the tokens from one to here are a pair of parentheses with what is in it
+    private bool Pair(int from)
+    {
+        var depth = 0;
+        for (var i = from; i < _at; i++)
+        {
+            if (_tokens[i] is { Kind: Kind.Sign, Text: "(" }) depth++;
+            if (_tokens[i] is { Kind: Kind.Sign, Text: ")" }) depth--;
+            if (depth == 0) return i == _at - 1;
+        }
+
+        return false;
     }
 
     // ---- values ----

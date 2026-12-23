@@ -24,7 +24,7 @@ public sealed class Settings : IDisposable
         Directory.CreateDirectory(Mine);
         var path = Path.Combine(Mine, "War3Preferences.lock");
         var waited = Stopwatch.StartNew();
-        for (var told = false; ; Thread.Sleep(1000))
+        for (var told = false; ; Thread.Sleep(200))
         {
             var who = "a Warcraft III that mw did not open";
             FileStream? held = null;

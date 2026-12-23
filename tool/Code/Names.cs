@@ -123,6 +123,14 @@ public sealed class Names
             : $"{name} is one of Blizzard.j's: use the game's own function";
     }
 
+    /// <summary>What to call on what this function of the core's gives, if it needs that.</summary>
+    public static string? Needs(string name) => name switch
+    {
+        "each" or "during" => ":run(name, body)",
+        "died" or "hit" or "wound" or "hurt" => ":on(body), :wait() or :ends()",
+        _ => null,
+    };
+
     /// <summary>Whether a name of the core's makes object data.</summary>
     public bool Makes(string name) =>
         name == "spell" || (name.EndsWith("Type") && Fields.ContainsKey(name[..^4]));

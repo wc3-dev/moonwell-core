@@ -82,6 +82,8 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     [InlineData("show(p, { kind = 'TEXT', parts = { { hihg = 1 } } })", "there is no field hihg: did you mean high?")]
     [InlineData("local s: Stat<unit, number> = { name = 's', base = 0, wriet = print }", "there is no field wriet: did you mean write?")]
     [InlineData("hit(u):on(function(h) print(h.time) end)", "Type 'Wound & { plus: number, times: number }' does not have key 'time'")]
+    [InlineData("died(u)", "died() does nothing by itself: call :on(body), :wait() or :ends() on it")]
+    [InlineData("each(function() return near(u, 9) end)", "each() does nothing by itself: call :run(name, body) on it")]
     [InlineData("print(u + 1)", "Operator '+' could not be applied to operands of types unit")]
     [InlineData("each(function() return near(at(0, 0), 9) end, function(o) end)", "Expected this to be 'number?', but got")]
     public void AMistakeIsToldInWordsThatHelp(string code, string told)

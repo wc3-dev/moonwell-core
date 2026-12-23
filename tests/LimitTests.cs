@@ -38,15 +38,25 @@ public sealed partial class LimitTests
         Assert.Empty(wrong);
     }
 
+    private static readonly List<string> Names = [.. Repository.Files("core", ".luau")
+        .Where(f => f.Name != "core/start.luau")
+        .SelectMany(f => Luau.Read(f.Name, f.Text).Declares)
+        .Select(d => Regex.Match(d, @"^declare (function )?(\w+)").Groups[2].Value)
+        .Where(n => n != "")];
+
     [Fact]
     public void TheCoreHasAtMost60NamesAndAllAreInTheManual()
     {
-        var names = Repository.Files("core", ".luau").Where(f => f.Name != "core/start.luau")
-            .SelectMany(f => Luau.Read(f.Name, f.Text).Declares)
-            .Select(d => Regex.Match(d, @"^declare (function )?(\w+)").Groups[2].Value)
-            .Where(n => n != "").ToList();
-        Assert.InRange(names.Count, 1, 60);
-        Assert.DoesNotContain(names, n => !Regex.IsMatch(Manual, $@"`{n}\b|\b{n}\("));
+        Assert.InRange(Names.Count, 1, 60);
+        Assert.DoesNotContain(Names, n => !Regex.IsMatch(Manual, $@"`{n}\b|\b{n}\("));
+    }
+
+    [Fact]
+    public void TheTestMapPlaysEveryName()
+    {
+        var used = Repository.Files("testmap", ".luau")
+            .SelectMany(f => Luau.Read(f.Name, f.Text).Globals).Select(u => u.Name).ToHashSet();
+        Assert.DoesNotContain(Names, n => !used.Contains(n));
     }
 
     private static string Manual => Repository.Text("manual.md");
