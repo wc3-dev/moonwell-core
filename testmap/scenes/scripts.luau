@@ -59,6 +59,17 @@ scene("wait and now keep the game's time", function()
   check("as the sun has it", math.abs(sun() - before - 2) < 0.05, sun() - before)
 end)
 
+scene("a wait for ever ends with its script", function()
+  local s = run("keeps", function()
+    spawn("hfoo", Player(0), at(0, 0))
+    wait(math.huge)
+  end)
+  wait(1)
+  check("it goes on", not s.over and #near(at(0, 0), 100) == 1)
+  stop(s)
+  check("until it is stopped", #near(at(0, 0), 100) == 0)
+end)
+
 scene("waitUntil gives what it waited for", function()
   local value: string? = nil
   run("later", function()

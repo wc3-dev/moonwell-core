@@ -82,5 +82,5 @@ function mw.step(): ()
   if at <= #list then return begin() end
   mw.tell(`={asked} {#list} {failed} {checks} {("%.1f"):format(os.clock() - began)}`)
   asked = 0
-  if mw.first then mw.main() end
+  if mw.first then mw.play(0) end
 end

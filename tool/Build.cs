@@ -107,31 +107,25 @@ public sealed class Build(Project project, Sources sources, Names names)
 
     private sealed record Spell(string Id, string Target, int Ranks, string Order, Thing Ability);
 
-    // A spell is a copy of Channel, which does nothing by itself, with an order of its own.
+    // A spell is a copy of Channel, which does nothing by itself, with an order of its own: a unit
+    // with two of one order may cast the other. When all orders are taken they are used again, and
+    // the open map tells if one unit gets two that are the same.
     private List<Spell> Spells(bool finished)
     {
-        var spells = new List<Spell>();
-        foreach (var target in Targets)
+        var all = Things.Where(t => t.Kind == "spell")
+            .OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
+        for (var i = 0; i < Blanks * Targets.Length && !finished; i++)
         {
-            var those = Things.Where(t => t.Kind == "spell" && t.Target == target)
-                .OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
-            if (those.Count > names.Orders.Length)
-            {
-                throw new Problem($"{those.Count} spells have the target \"{target}\", and the "
-                    + $"game has orders for {names.Orders.Length}");
-            }
-
-            for (var i = 0; i < Blanks && !finished; i++)
-            {
-                those.Add(new Thing("spell", $"M{target[0]}0{i}",
-                    [("name", 0, "blank"), ("ranks", 0, BlankRanks), ("target", 0, target)]));
-            }
-
-            spells.AddRange(those.Zip(names.Orders, (thing, order) =>
-                new Spell(thing.Id, target, thing.Ranks, order, Ability(thing, order))));
+            var target = Targets[i % Targets.Length];
+            all.Add(new Thing("spell", $"M{target[0]}0{i / Targets.Length}",
+                [("name", 0, "blank"), ("ranks", 0, BlankRanks), ("target", 0, target)]));
         }
 
-        return spells;
+        return [.. all.Select((thing, i) =>
+        {
+            var order = names.Orders[i % names.Orders.Length];
+            return new Spell(thing.Id, thing.Target, thing.Ranks, order, Ability(thing, order));
+        })];
     }
 
     private static Thing Ability(Thing spell, string order)

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Mw.Code;
 using War3Net.IO.Mpq;
 using Xunit;
@@ -61,6 +62,18 @@ public sealed class BuildTests
         Assert.Contains("mw.files['scenes/a.luau']", worked);
         Assert.Contains("tool/link.luau", worked);
         Assert.Contains("Mn00", worked);
+    }
+
+    [Fact]
+    public void EachSpellHasAnOrderOfItsOwn()
+    {
+        var files = new[] { "none", "unit", "point" }.Select((target, i) => ($"code/s{i}.luau",
+            Fire.Replace("A000", $"A00{i}").Replace("point", target)));
+        var lua = Text(Write(Kind.Played, [.. files])["war3map.lua"]);
+        var orders = Regex.Matches(lua, @"(?m)^mw\.spells\[.*order = '(\w+)'")
+            .Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(3 + 12, orders.Count);
+        Assert.Equal(orders.Count, orders.Distinct().Count());
     }
 
     [Fact]

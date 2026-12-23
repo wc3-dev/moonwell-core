@@ -28,6 +28,12 @@ end
 ---Gives a unit's spell the numbers and texts that the code has now.
 function mw.fit(u: unit, s: any): ()
   local code, a = s.code, BlzGetUnitAbility(u, s.code)
+  for id, other: any in next, mw.spells do
+    local another = other.order == s.order and FourCC(id) ~= code
+    if another and GetUnitAbilityLevel(u, FourCC(id)) > 0 then
+      error(`{s.name} and {id} have one order, so no unit can have both: change an id`, 3)
+    end
+  end
   if s.icon then BlzSetAbilityIcon(code, mw.icon(s.icon)) end
   if s.button then
     BlzSetAbilityPosX(code, s.button[1])

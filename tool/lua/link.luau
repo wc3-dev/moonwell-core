@@ -121,7 +121,8 @@ local function show(value: any, deep: number): string
     return ("%s (%s) at %.0f, %.0f with %.0f life"):format(
       GetUnitName(value), id, GetUnitX(value), GetUnitY(value), GetWidgetLife(value))
   end
-  if kind ~= "table" or deep > 3 then return tostring(value) end
+  if kind ~= "table" then return tostring(value) end
+  if deep > 1 then return "{...}" end
   local parts, count = {}, 0
   for key, held in next, value do
     count += 1

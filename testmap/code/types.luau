@@ -1,5 +1,6 @@
 -- Object data of every kind, for the scenes.
-local types = { log = {} :: {string} }
+local skyfall = require "skyfall"
+local types = { log = {} :: {string}, casts = {} :: {{ cast: Cast, here: Point }} }
 
 types.guard = unitType {
   id = "h000", from = "hfoo", name = "Gate Guard", hitPointsMaximumBase = 300, collisionSize = 40,
@@ -37,5 +38,33 @@ types.call = abilityType {
   id = "A001", from = "AHwe", name = "Call", levels = 1, manaCost = 0, summonedUnitType = "h002",
 }
 types.captain = unitType { id = "H000", from = "Hpal", name = "Captain", lives = tougher }
+types.broken = unitType {
+  id = "h003", from = "hfoo", name = "Broken",
+  lives = function(u)
+    give(u, armor, 4)
+    wait(0.1)
+    error("in its code")
+  end,
+}
+
+-- items: a charm, one that is used up, one that works as it is taken and one that casts a spell
+local function charmed(u: unit, i: item): ()
+  give(u, armor, 4)
+  atEnd(function() table.insert(types.log, "ends") end)
+  table.insert(types.log, GetItemName(i))
+end
+types.charm = itemType { id = "I001", from = "ratc", name = "Charm", carried = charmed }
+types.potion = itemType { id = "I002", from = "phea", name = "Potion", carried = charmed }
+types.tome = itemType { id = "I003", from = "tkno", name = "Tome", carried = charmed }
+types.scroll = itemType {
+  id = "I004", from = "phea", name = "Scroll", abilities = skyfall.id, carried = charmed,
+}
+
+-- spells on a unit and on nothing: skyfall is one on a point
+local function casts(c: Cast): ()
+  table.insert(types.casts, { cast = c, here = place(c.caster) })
+end
+types.aim = spell { id = "A101", name = "Aim", target = "unit", range = 600, cast = casts }
+types.shout = spell { id = "A102", name = "Shout", target = "none", cast = casts }
 
 return types

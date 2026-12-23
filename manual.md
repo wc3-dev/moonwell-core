@@ -2,8 +2,7 @@
 
 A small core for Warcraft III maps, and a tool, `mw`, that plays your changes while the game runs.
 A map is written in Luau, which is Lua with types. The game is Warcraft III: Reforged 3.0.1.
-
-This is the whole manual. It stays under 300 lines, and the core under 60 names.
+This is the whole manual. It stays within 300 lines, and the core within 60 names.
 
 ## Start
 
@@ -27,9 +26,9 @@ played.
 | `mw stop` | Closes the game that `mw play` opened |
 | `mw build` | Checks everything and writes the finished map to `build/` |
 
-`mw play --hidden` opens the game where nothing of it shows, `--classic` and `--reforged` choose the
-graphics, and a second `mw play` opens the game anew. `mw scene` uses the open game, or else opens a
-hidden one and closes it afterwards. One game is open at a time.
+`mw play --hidden` opens the game where nothing of it shows, `--classic`, `--reforged` and
+`--definitive` choose the graphics, and a second `mw play` opens the game anew. `mw scene` uses the
+open game, or else opens a hidden one and closes it afterwards. One game is open at a time.
 
 | In a map's folder | |
 |---|---|
@@ -72,10 +71,10 @@ Let it wait for them, or start them with `detach`.
 
 | Name | |
 |---|---|
-| `run(name, body)` | Starts a script in the running one, which goes on at once |
-| `detach(name, body)` | Starts one that belongs to the map and outlives the running one |
-| `stop(script)` | Ends a script that these two gave. `script.over` tells if it has ended |
-| `wait(seconds)` | Waits. The shortest wait is 0.02 seconds, one step of the core's clock |
+| `run(name, body)` | Starts a script in the running one, which goes on at once. Gives the script |
+| `detach(name, body)` | The same, but it belongs to the map and outlives the running one |
+| `stop(script)` | Ends a script. `script.over` tells if it has ended |
+| `wait(seconds)` | Waits. The shortest wait is 0.02 seconds. `wait(math.huge)` is for ever |
 | `waitUntil(see, every?)` | Waits until `see()` gives something, and gives it |
 | `race(body, body, ...)` | Runs them until the first returns, ends the rest, gives its number |
 | `each(members, every?):run(name, body)` | Runs `body(member)` for each member of a list |
@@ -87,7 +86,6 @@ Let it wait for them, or start them with `detach`.
 `each` looks at its list again and again, every 0.1 seconds or as often as `every` says. Who comes
 into the list gets a script of their own, which ends when they leave it: an aura, a camp, a burning
 area. `during` does the same with one thing that holds or not, such as a boss below half his life.
-
 `race` with one body runs that and waits for it: a wave, a round. It gives 0 if errors ended all.
 
 ## Things that happen
@@ -119,8 +117,8 @@ wound(hero):on(function(w) w.amount = math.max(0, w.amount - 30) end)
 hurt(nil, hero):on(function(w) SetWidgetLife(hero, GetWidgetLife(hero) + w.amount * 0.2) end)
 ```
 
-`event` makes one of your own from anything the game can tell. Its function gives what happened, to
-whom and by whom, or `nil` when it does not count:
+`event` makes one of your own from anything the game can tell. Its function gives three things: what
+happened, which `on` and `wait` pass on, to whom, and by whom. Or `nil` when it does not count:
 
 ```lua
 local swing = event("swing", EVENT_PLAYER_UNIT_ATTACKED, function()
@@ -149,10 +147,11 @@ if get(boss, armor) > 10 then print("tough") end
 ```
 
 Any number of scripts can change the same number, and end in any order. What the game changes itself
-meanwhile, such as the armor of a new level or the speed of boots, stays.
+meanwhile, such as the armor of a new level or the speed of boots, stays. To change something for
+good, `detach` a script that waits for ever.
 
-The core has `armor`, `damage` (the base damage of the first attack), `speed`, `size`, `height`, and
-two that are on while any script gives `true`: `paused` and `invulnerable`.
+The core has `armor`, `damage` (the first attack's, without its dice), `speed`, `size` (1 is usual),
+`height`, and two that are on while any script gives `true`: `paused` and `invulnerable`.
 
 A number of your own is a small table, and can belong to anything. With `read` and `write` it is one
 that the game keeps:
@@ -172,14 +171,15 @@ local mana: Stat<unit, number> = { name = "mana", base = 0,
 | `place(where)` | The point where a unit is. Each `where` here is a unit or a point |
 | `around(where, distance, degrees)` | The point that far away in that direction: 90 is up |
 | `distance(a, b)` | How far apart two are |
-| `near(where, radius, which?)` | The living units there, or only those `which(unit)` holds for |
+| `near(where, radius, which?)` | A list of the living units there, or of some, by `which(unit)` |
 | `alive(unit)` | Whether it lives. False for one that is removed |
 | `spawn(type, player, where, facing?)` | Makes a unit that is there as long as the script |
 | `effect(model, where, attach?)` | Shows a model at a point, or on a unit: `"weapon"` |
 | `glide(unit, to, seconds, arc?)` | Moves a unit there, in an arc of that height, and waits |
 
 The type of `spawn` is one of yours, or a code such as `"hfoo"`. Two moves at once add up. All else
-is the game's own functions, with their types: `KillUnit(boss)`, `Player(0)`.
+is the game's own functions, with their types: `KillUnit(boss)`, `Player(0)`. They know a type by a
+number: `FourCC("hfoo")`, `FourCC(ring.id)`.
 
 ## Object data
 
@@ -202,7 +202,8 @@ set, by its name there. One with levels takes a value for all of them, or a list
 `abilityType`, `buffType`, `upgradeType`, `destructableType` and `doodadType` too.
 
 `lives` plays for each unit of the type, whoever made it and also one placed in the World Editor,
-until it dies, and again when a hero comes back. An image has the looks of a unit but not its code.
+until it dies, and again when a hero comes back. The `carried = function(unit, item)` of an
+`itemType` plays like that for a unit while it has the item. The image of a unit plays no code.
 
 A `spell` is an ability with code for what it does:
 
@@ -218,12 +219,14 @@ return spell {
 }
 ```
 
-`target` is `"none"`, `"point"` or `"unit"`. `cast` gets `caster`, `point`, `target` and `rank`, and
-is a script that ends with the caster's death. Other fields of the ability go into `fields = {}`.
+It needs `id`, `name`, `target` and `cast`. `target` is `"none"`, `"point"` or `"unit"`. `cast` is a
+script that ends with the caster's death. It gets `caster`, `point` and `rank`, and `target` if the
+spell is one on a unit. Other fields of the ability go into `fields = {}`.
 
 `teach(hero, skyfall, rank?)` gives a unit the spell for as long as the running script lasts, and
-`cast(hero, skyfall, where?)` orders it to cast. A new or changed spell can be used at once. Units,
-items and models need the game to be opened again, and `mw play` says so.
+`cast(hero, skyfall, where?)` orders it to cast, on a unit or at a point. An item casts it with
+`abilities = skyfall.id`. A new or changed spell can be used at once. Units, items and models need
+the game to be opened again, and `mw play` says so.
 
 ## What one player sees
 
@@ -236,10 +239,10 @@ show(player, { x = 0.02, y = 0.08, wide = 0.2, high = 0.05, texture = back, part
 } })
 ```
 
-`show` shows a frame and its parts to one player, for as long as the script lasts. `kind` is any of
-the game's frame types, `from` a template of the game's. `x` and `y` count right and down from the
-corner of the frame around it; the screen is 0.8 by 0.6. `text`, `texture` and `hidden` are values,
-or functions that are looked at every 0.1 seconds. For any other setting or event of a frame:
+`show` shows a frame and its parts to one player while the script lasts. Any field can be left out.
+`kind` is any of the game's frame types, `from` a template of the game's. `x` and `y` count right
+and down from the corner of the frame around it; the screen is 0.8 by 0.6. `text`, `texture` and
+`hidden` are values, or functions that are looked at every 0.1 seconds. Other settings and events:
 
 ```lua
 sees = { { set = BlzFrameSetAlpha, to = function() return GetHeroLevel(hero) * 20 end } },
@@ -264,9 +267,8 @@ or players are thrown out. The core refuses what usually causes it:
 - What differs between computers, such as `os.clock()` or the camera, can only be read there.
 - `pairs` and `for k, v in t` go in a fixed order: numbers, then texts. Other keys are refused.
 
-`mw twin` finds much of what is left, such as a script that uses what a view has counted. It plays
-the map as player 1, and as player 2 with other graphics and other things in memory, and compares
-all units and items twice a second.
+`mw twin` finds much of what is left. It plays the map as player 1, and as player 2 with other
+graphics and other things in memory, and compares all units and items twice a second.
 
 ## Scenes
 
@@ -288,13 +290,11 @@ script fails the scene, unless the scene takes it with `errors()`, which gives t
 
 - There is one way to do each thing. The game's own timers, triggers and frames, `CreateUnit`,
   `SetUnitMoveSpeed` and the like are refused, with the name to use instead.
-- What the checker is sure of is told and not played. It finds more where a type is written:
-  `local kills: {[unit]: number} = {}`, `function(who: unit)`. In a very large map, mistakes in
-  files that use the saved one may be told after it began to play.
+- A mistake that the checker is sure of is told and not played. It is sure of more where a type is
+  written: `local kills: {[unit]: number} = {}`, `function(who: unit)`.
 - Numbers have 32 bits. A whole number from a sum with fractions shows as `5.0`: use `math.floor`.
 - An error ends its script and what that made. The others go on. A loop that never waits is stopped.
 - A game that is saved and loaded goes on where it was, scripts and frames too.
-- A save of a file starts the map over, with the World Editor's units, items and trees put back.
-  Work on minute twenty with a scene that sets it up.
+- Each save of a file starts the map over. Work on minute twenty with a scene that sets it up.
 - Changes in the game's options are not kept by a game that `mw` opened.
 - Not there yet: autocast spells, and a unit that turns into another type keeps its first code.

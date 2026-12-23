@@ -1,4 +1,4 @@
-local types, warden = require "types", require "warden"
+local skyfall, types, warden = require "skyfall", require "types", require "warden"
 
 local function close(a: number, b: number): boolean return math.abs(a - b) < 0.05 end
 
@@ -135,4 +135,90 @@ scene("the code of a type, for every way that a unit of it comes to life", funct
     end)
   end
   waitUntil(function() return going == 0 end)
+end)
+
+scene("an item plays its code for the unit that has it", function()
+  local log = types.log
+  local function said(what: string, now: string): ()
+    local all = table.concat(log, " ")
+    check(what, all == now, all)
+    while #log > 0 do table.remove(log) end
+  end
+  local one, two = spawn("Hpal", Player(0), at(600, 600)), spawn("Hpal", Player(0), at(900, 600))
+  local plain = BlzGetUnitArmor(one)
+  local charm = own(CreateItem(FourCC(types.charm.id), 700, 700), RemoveItem)
+  wait(0.1)
+  said("nothing on the ground", "")
+  UnitAddItem(one, charm)
+  check("it gives what it has", close(BlzGetUnitArmor(one), plain + 4), BlzGetUnitArmor(one))
+  UnitDropItemSlot(one, charm, 4)
+  wait(0.2)
+  said("one takes it, and moves it to another place", "Charm")
+  UnitRemoveItem(one, charm)
+  check("nothing is left of it", close(BlzGetUnitArmor(one), plain), BlzGetUnitArmor(one))
+  said("one drops it", "ends")
+  UnitAddItem(one, charm)
+  UnitAddItem(two, charm)
+  said("from hand to hand", "Charm ends Charm")
+  KillUnit(two)
+  wait(0.2)
+  said("its owner dies", "ends")
+  ReviveHero(two, 900, 600, false)
+  wait(0.25)
+  said("and comes back with it", "Charm")
+  RemoveItem(charm)
+  wait(0.2)
+  said("it is removed", "ends")
+
+  local potion = UnitAddItemById(one, FourCC(types.potion.id))
+  SetWidgetLife(one, 50)
+  wait(0.1)
+  UnitUseItem(one, potion)
+  wait(0.3)
+  check("the potion is gone", GetItemTypeId(potion) == 0, GetItemTypeId(potion))
+  said("a potion is drunk", "Potion ends")
+  UnitAddItemById(one, FourCC(types.tome.id))
+  wait(0.3)
+  check("the tome is read", GetHeroLevel(one) == 2, GetHeroLevel(one))
+  said("which is gone at once", "Tome ends")
+end)
+
+scene("an item casts a spell of the map's own", function()
+  local hero, foe = spawn("Hpal", Player(0), at(0, 0)), spawn("hfoo", Player(1), at(500, 0))
+  give(foe, paused, true)
+  local scroll = UnitAddItemById(hero, FourCC(types.scroll.id))
+  wait(0.1)
+  UnitUseItemPoint(hero, scroll, 500, 0)
+  local won = race(function() hurt(foe, hero):wait() end, function() wait(3) end)
+  check("the spell plays", won == 1)
+end)
+
+scene("spells on a unit, on a point and on nothing, all on one hero", function()
+  local hero, foe = spawn("Hpal", Player(0), at(0, 0)), spawn("hfoo", Player(1), at(300, 0))
+  give(foe, paused, true)
+  for _, s in { types.aim, types.shout, skyfall } do teach(hero, s) end
+  wait(0.1)
+  cast(hero, types.aim, foe)
+  wait(1)
+  local c = types.casts[1].cast
+  check("on the unit", c.target == foe and distance(c.point, foe) < 1, distance(c.point, foe))
+  cast(hero, types.shout)
+  wait(1)
+  c = types.casts[2].cast
+  local far = distance(c.point, types.casts[2].here)
+  check("on nothing", c.caster == hero and far < 1, far)
+  local ok, why = pcall(function() return c.target end)
+  check("which has no target", not ok and tostring(why):find("no target") ~= nil, why)
+  cast(hero, skyfall, at(-400, 0))
+  wait(1.5)
+  local missed = distance(hero, at(-400, 0))
+  check("on a point", #types.casts == 2 and missed < 50, missed)
+end)
+
+scene("an error in the code of a type is told once", function()
+  local u = spawn(types.broken, Player(0), at(0, 0))
+  wait(1)
+  local told = errors()
+  check("once", #told == 1 and told[1]:find("in its code") ~= nil, #told)
+  check("what it gave is gone", close(BlzGetUnitArmor(u), 2), BlzGetUnitArmor(u))
 end)

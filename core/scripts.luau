@@ -123,12 +123,14 @@ function inner.sleep(): Script
   return current
 end
 
----Waits this many seconds of game time.
+---Waits this many seconds of game time, or with `math.huge` until the script is ended.
 function wait(seconds: number): ()
   local s = inner.sleep()
-  local at = tick + math.max(1, math.ceil(seconds / TICK - 0.001))
-  wakes[at] = wakes[at] or {}
-  table.insert(wakes[at], { script = s, turn = s.turn })
+  if seconds < math.huge then
+    local at = tick + math.max(1, math.ceil(seconds / TICK - 0.001))
+    wakes[at] = wakes[at] or {}
+    table.insert(wakes[at], { script = s, turn = s.turn })
+  end
   coroutine.yield()
 end
 
