@@ -149,7 +149,7 @@ public sealed class Session : IDisposable
     private void Compare()
     {
         static string Value(Thing thing) => string.Join(',', thing.Values
-            .Where(v => thing.Kind != "spell" || v.Name == "hotkey" || v.Name.StartsWith("fields."))
+            .Where(v => thing.Fixed?.Contains(v.Name) != false)
             .Select(v => $"{v.Name}{v.Rank}={v.Value}").Order(StringComparer.Ordinal));
         try
         {
@@ -157,7 +157,7 @@ public sealed class Session : IDisposable
             foreach (var thing in _build.Find())
             {
                 var (now, known) = (Value(thing), before.TryGetValue(thing.Id, out var was));
-                var same = known ? was == now : thing.Kind == "spell" && now == "";
+                var same = known ? was == now : thing.Fixed != null && now == "";
                 if (!same && _told.Add(thing.Id + now)) Say(thing.Name + Reopen);
             }
         }

@@ -25,7 +25,8 @@ public static class Repository
             .Where(f => !f.Name.Contains("data/") && !f.Name.EndsWith("luau_analysis.js"))
             .Select(f => ($"{folder}/{f.Name}", File.ReadAllText(f.Path).Replace("\r", "")));
 
-    /// <summary>A map in a folder of its own, with the core as it is here.</summary>
+    /// <summary>A map in a folder of its own, with the core as it is here and the modules of the
+    /// tests.</summary>
     public static Project Map(params (string File, string Text)[] files)
     {
         var folder = Directory.CreateTempSubdirectory("mw-test-").FullName;
@@ -35,7 +36,10 @@ public static class Repository
         var own = files.Any(f => f.File.StartsWith("map.w3x/")) ? "" : $"{here}/new/";
         if (own == "") Directory.CreateDirectory(Path.Combine(folder, "map.w3x"));
         File.WriteAllText(Path.Combine(folder, "mw.json"), $$"""
-            { "name": "Test", "core": "{{here}}/core", "map": "{{own}}map.w3x" }
+            {
+              "name": "Test", "core": "{{here}}/core", "map": "{{own}}map.w3x",
+              "modules": "{{here}}/tests/modules"
+            }
             """);
         foreach (var (file, text) in files) File.WriteAllText(Path.Combine(folder, file), text);
         return new Project(folder);

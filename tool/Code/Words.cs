@@ -23,9 +23,12 @@ public sealed class Words
     private readonly HashSet<string> _handles, _types;
     private readonly Dictionary<string, string> _above; // a unit is a widget, and that a handle
 
-    /// <summary>Takes the names and types that a map has.</summary>
-    public Words(string define)
+    private readonly string _modules;
+
+    /// <summary>Takes the names and types that a map has, and the folder of its modules.</summary>
+    public Words(string define, string modules)
     {
+        _modules = modules;
         string[] All(string pattern) => [.. Regex.Matches(define, pattern, RegexOptions.Multiline)
             .Select(m => m.Groups[1].Value).Distinct()];
         var types = define.Split('\n').Where(l => !l.StartsWith("declare "));
@@ -63,8 +66,16 @@ public sealed class Words
         if (Is("^Unknown global '(?<k>.+?)'")) return There("", Of("k"), _names);
         if (Is("^Unknown require"))
         {
-            var name = Regex.Match(line, "require *\\(? *[\"']([^\"']*)").Groups[1].Value;
-            return $"there is no code/{name}.luau";
+            // of two in one line it is the one at this place
+            var name = Regex.Match(line[Math.Min(found.Column, line.Length)..] + line,
+                "require *\\(? *[\"']([^\"']*)").Groups[1].Value;
+            if (!name.StartsWith('@')) return $"there is no code/{name}.luau";
+            var (module, all) = (name[1..].Split('/')[0], Project.Folders(_modules));
+            if (all.Contains(module)) return $"there is no {name[1..]}.luau in the modules";
+            return Names.Like(module, all) is { } like
+                ? $"there is no module @{module}: did you mean @{like}?"
+                : $"there is no module @{module} in {_modules}: put it there, or name another "
+                    + "folder as \"modules\" in mw.json";
         }
 
         if (Is("^Expected this to be unreachable")) // a field that the core knows nothing of
@@ -94,7 +105,8 @@ public sealed class Words
                     + "as in GetUnitName(unit)";
             }
 
-            var known = _types.Contains(Regex.Match(of, @"^\w*").Value);
+            var type = Regex.Match(of, @"^\w*").Value;
+            var known = _types.Contains(type) || types.Contains(type);
             var guessed = Regex.IsMatch(of, @"^[A-Z]$|[|&]");
             return !known && (guessed || fields.Contains(key)) ? null
                 : There("field ", key, [.. _fields, .. fields]);
@@ -108,18 +120,23 @@ public sealed class Words
             var text = Regex.Match(line[Math.Min(found.Column, line.Length)..], "^[\"'](\\w+)");
             var name = text.Groups[1].Value;
             if (tables && _names.Contains(name)) return $"write {name} without quotes";
+            if (tables && fields.Contains(name))
+            {
+                return $"write {name} without quotes, with its module's name before it";
+            }
+
             if (Known(a, true) && Known(b))
             {
                 var act = Regex.IsMatch(a, @"^\([^|]*\) -> [^|]*$") && !b.Contains("->");
                 return act ? "a function belongs here: write `function() return ... end`"
-                    : Maybe(b) && Fits(b, a) ? Nil : m.Value;
+                    : Maybe(b) && Fits(b, a) ? Nil : m.Value.TrimEnd(';');
             }
 
             // a table or a function, whatever is in it, is never a unit or a number
             var table = Regex.IsMatch(b, @"^(\{[^~&]*\}|setmetatable<.*>|\(.*\) -> .*|\w{3,})$");
             var plain = _handles.Contains(b) || b is "unknown" or "true" or "false";
             return (table && !plain && Parts(a).All(_handles.Contains))
-                || (tables && b != "nil" && _handles.Contains(b)) ? m.Value : null;
+                || (tables && b != "nil" && _handles.Contains(b)) ? m.Value.TrimEnd(';') : null;
         }
 
         if (Is("^Operator '.+?' could not be applied to operands? of types? (?<a>.+?)"
@@ -159,7 +176,8 @@ public sealed class Words
             var dot = Regex.Match(line, @"\.(on|wait|ends|run) *\(");
             if (dot.Success) return $"write a colon: `:{dot.Groups[1].Value}(`";
             var called = Regex.Match(line[Math.Min(found.Column, line.Length)..], @"^\w+").Value;
-            var known = file.Globals.Any(g => g.Line == found.Line && g.Name == called);
+            var known = file.Globals.Any(g => g.Line == found.Line && g.Name == called)
+                || file.Bound.GetValueOrDefault(called)?.StartsWith('@') == true;
             return known ? Of("a") : null;
         }
 

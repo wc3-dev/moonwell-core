@@ -1,15 +1,6 @@
 wait, each or now: CreateTimer DestroyTimer TimerStart TimerGetElapsed TimerGetRemaining TimerGetTimeout PauseTimer ResumeTimer GetExpiredTimer TriggerSleepAction TriggerWaitForSound CreateTimerDialog
-event, died, hit, wound or hurt: CreateTrigger DestroyTrigger ResetTrigger EnableTrigger DisableTrigger TriggerAddAction TriggerRemoveAction TriggerClearActions TriggerAddCondition TriggerRemoveCondition TriggerClearConditions TriggerEvaluate TriggerExecute TriggerExecuteWait Condition Filter And Or Not ExecuteFunc
-spawn: CreateUnit CreateUnitByName CreateUnitAtLoc CreateUnitAtLocByName CreateCorpse
-give or multiply with armor: BlzSetUnitArmor
-give or multiply with speed: SetUnitMoveSpeed
-give or multiply with damage: BlzSetUnitBaseDamage
-give(unit, paused, true): PauseUnit BlzPauseUnitEx
-give(unit, invulnerable, true): SetUnitInvulnerable
-give(unit, hidden, true): ShowUnit
-hit or wound: BlzSetEventDamage
+event: CreateTrigger DestroyTrigger ResetTrigger EnableTrigger DisableTrigger TriggerAddAction TriggerRemoveAction TriggerClearActions TriggerAddCondition TriggerRemoveCondition TriggerClearConditions TriggerEvaluate TriggerExecute TriggerExecuteWait Condition Filter And Or Not ExecuteFunc
 only or ask: GetLocalPlayer BlzSendSyncData BlzTriggerRegisterPlayerSyncEvent
-BlzFrameSetVisible(frame, false): BlzDestroyFrame
 math.random: SetRandomSeed math.randomseed
 math.atan with two values: math.atan2
 run: coroutine

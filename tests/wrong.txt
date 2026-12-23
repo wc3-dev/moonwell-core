@@ -33,7 +33,7 @@ hit(u):on(function(h) h.time *= 2 end)
 print(spell { id = "A", name = "x", target = "point", cooldwn = 5, cast = function(c) end })
   there is no field cooldwn: did you mean cooldown?
 print(spell { id = "A", name = "x", target = "point", cast = function(c) c.count = 1 end })
-  there is no field count: did you mean amount?
+  there is no field count
 local luck: Stat<unit, number> = { name = "luck", base = 5, wirte = SetUnitScale } print(luck)
   there is no field wirte: did you mean write?
 print(distance(u, "camp"))
@@ -56,9 +56,9 @@ local w = ("a"):match("a") print(w:upper())
   this can be nil: check it first, or write `or` and another value
 print(math.flor(5))
   there is no field flor: did you mean floor?
-local t: Point? = nil print(t.x)
+local t: World.Point? = nil print(t.x)
   this can be nil: check it first, or write `or` and another value
-local function f(): Point? return nil end print(f().x)
+local function f(): World.Point? return nil end print(f().x)
   this can be nil: check it first, or write `or` and another value
 died(u):onn(function(d) end)
   there is no field onn: did you mean on?
@@ -74,9 +74,9 @@ KillUnit(Player(0))
   Expected this to be 'unit?', but got 'player'
 print(-u)
   Operator '-' could not be applied to operand of type unit | Expected this to be 'number', but got 'unit'
-print(unitType { id = "a", from = "b", hitPointsMaxmumBase = 5 })
+print(object.unit { id = "a", from = "b", hitPointsMaxmumBase = 5 })
   there is no field hitPointsMaxmumBase: did you mean hitPointsMaximumBase?
-print(unitType { id = "a", from = "b", hitPointsMaximumBase = "5" })
+print(object.unit { id = "a", from = "b", hitPointsMaximumBase = "5" })
   Expected this to be 'number?', but got 'string'
 died(u):on(print(1))
   Function expects 2 arguments, but only 1 is specified
@@ -145,7 +145,7 @@ local d = died:wait()
 KillUnt(u)
   there is no KillUnt: did you mean KillUnit?
 CreateUnit(Player(0), 1, 0, 0, 0)
-  CreateUnit is not for maps: use spawn
+  CreateUnit is @world's: use World.spawn
 print(GetLocalPlayer())
   GetLocalPlayer is not for maps: use only or ask
 BJDebugMsg('a')
@@ -171,18 +171,18 @@ local n = 0 for _, v in near(u, 9, function(o) return o + 1 end) do n += 1 end p
 if GetUnitTypeId(u) == "hfoo" then print(1) end
   Cannot compare unrelated types 'number' and '"hfoo"' with '=='
 give(u, "armor", 5)
-  write armor without quotes
-local function strong(who) give(who, "damage", 5) end strong(u)
-  write damage without quotes
+  write armor without quotes, with its module's name before it
+local function strong(who) give(who, "armor", 5) end strong(u)
+  write armor without quotes, with its module's name before it
 local function read(who) return get(who, "speed") end read(u)
-  write speed without quotes
-local ring = itemType { id = "I000", from = "ratc" } teach(u, ring)
+  write speed without quotes, with its module's name before it
+local ring = object.item { id = "I000", from = "ratc" } teach(u, ring)
   Expected this to be 'AbilityType | Spell | string', but got 'ItemType'
-local ring = itemType { id = "I000", from = "ratc" } spawn(ring, Player(0), at(0, 0))
+local ring = object.item { id = "I000", from = "ratc" } spawn(ring, Player(0), at(0, 0))
   Expected this to be 'UnitType | string', but got 'ItemType'
 teach(u, 5)
   Expected this to be 'AbilityType | Spell | string', but got 'number'
-print(itemType { id = "I000", name = "Ring" })
+print(object.item { id = "I000", name = "Ring" })
   this Item needs a field from
 PauseUnit(u, true)
-  PauseUnit is not for maps: use give(unit, paused, true)
+  PauseUnit is @world's: use give(unit, World.paused, true)

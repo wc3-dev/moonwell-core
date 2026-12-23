@@ -41,7 +41,7 @@ public static partial class Generate
         |BlzSetAbility(Tooltip|ExtendedTooltip|Icon|ActivatedTooltip|ActivatedExtendedTooltip
         |ActivatedIcon|ResearchTooltip|ResearchExtendedTooltip|PosX|PosY)
         |BlzEnableCursor|BlzSetMousePos|BlzShowTerrain|BlzShowSkyBox|BlzHideOriginFrames
-        |BlzEnableUIAutoPosition|SelectUnit|ClearSelection)$
+        |BlzEnableUIAutoPosition|SelectUnit|ClearSelection|GroupEnum\w+|GroupClear)$
         """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Own();
 

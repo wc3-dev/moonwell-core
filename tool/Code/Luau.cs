@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Mw.Code;
 
@@ -6,16 +7,48 @@ namespace Mw.Code;
 /// What was read from a file: its Lua, the names and the files it uses, what it defines at its top,
 /// and the fields that it sets in tables. For the checker: the text that it gets, the places of
 /// values that it compares with a type it has guessed, and of functions that say what they give.
+/// And the calls that are whole statements, so that what they give is lost.
 /// </summary>
 public sealed record LuaFile(
     string Lua, List<Use> Globals, List<string> Requires, List<string> Declares,
-    HashSet<string> Fields, string Shown, HashSet<(int, int)> Guessed, HashSet<(int, int)> Typed);
+    HashSet<string> Fields, string Shown, HashSet<(int, int)> Guessed, HashSet<(int, int)> Typed,
+    List<(string Called, int Line)> Lone)
+{
+    /// <summary>The names in a file that `event` makes.</summary>
+    public HashSet<string> Events { get; } =
+        [.. Regex.Matches(Shown, @"(\w+) = event\(").Select(m => m.Groups[1].Value)];
 
-/// <summary>
-/// A name that no local stands for, whether the file sets it, and whether a call of it is a whole
-/// statement, so that what it gives is lost.
-/// </summary>
-public readonly record struct Use(string Name, int Line, bool Written, bool Alone = false);
+    /// <summary>
+    /// What locals stand for: with <c>local units = require "@units"</c> it is <c>@units</c>, and
+    /// with <c>local near = units.near</c> behind that <c>@units.near</c>.
+    /// </summary>
+    public Dictionary<string, string> Bound { get; } = Bind(Shown);
+
+    private static Dictionary<string, string> Bind(string text)
+    {
+        var bound = new Dictionary<string, string>();
+        const string Local = @"\blocal ([\w, ]+?) = ([^\n]+?)(?=\s+local\b|\n|$)";
+        foreach (Match local in Regex.Matches(text, Local))
+        {
+            var names = local.Groups[1].Value.Split(',').Select(n => n.Trim());
+            foreach (var (name, value) in names.Zip(local.Groups[2].Value.Split(',')))
+            {
+                var file = Regex.Match(value, @"^\s*require *\(?[""'](.+?)[""']").Groups[1].Value;
+                var part = Regex.Match(value, @"^\s*(\w+)\.(\w+)\b(?![.(:\[])");
+                if (file != "") bound[name] = file;
+                else if (bound.TryGetValue(part.Groups[1].Value, out var of))
+                {
+                    bound[name] = $"{of}.{part.Groups[2].Value}";
+                }
+            }
+        }
+
+        return bound;
+    }
+}
+
+/// <summary>A name that no local stands for, and whether the file sets it.</summary>
+public readonly record struct Use(string Name, int Line, bool Written);
 
 /// <summary>
 /// Turns Luau into the Lua that the game runs, in one pass that writes as it reads. Every line
@@ -62,6 +95,7 @@ public sealed class Luau
     private readonly HashSet<int> _wide; // the ifs as a value that need a function, by theirs
     private readonly List<Local> _locals = [];
     private readonly List<Use> _globals = [];
+    private readonly List<(string, int)> _lone = [];
     private readonly List<string> _requires = [], _declares = [];
     private readonly HashSet<string> _fields = [];
     private readonly HashSet<(int, int)> _guessed = [], _typed = [];
@@ -100,7 +134,7 @@ public sealed class Luau
         second.All();
         return new LuaFile(second._out.ToString(), second._globals, second._requires,
             second._declares, second._fields, second._shown.ToString(), second._guessed,
-            second._typed);
+            second._typed, second._lone);
     }
 
     /// <summary>What the checker sees for a nil and a false that something else follows.</summary>
@@ -527,8 +561,9 @@ public sealed class Luau
         if (!Is("=") && !Is(","))
         {
             if (kind != Value.Call) throw Wrong($"{Here} was not expected");
-            var ours = _globals.Count > start && _globals[start].Name == _tokens[first].Text;
-            if (ours && Pair(first + 1)) _globals[start] = _globals[start] with { Alone = true };
+            var part = _tokens[first + 1].Text == "." ? $".{_tokens[first + 2].Text}" : "";
+            var called = _tokens[first].Text + part;
+            if (Pair(first + (part == "" ? 1 : 3))) _lone.Add((called, _tokens[first].Line));
             return;
         }
 

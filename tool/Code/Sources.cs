@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 namespace Mw.Code;
 
 /// <summary>
-/// The Luau files of the core, the tool and a map: read, checked and turned into Lua. A look reads
-/// only what has changed since the last one.
+/// The Luau files of the core, the tool, a map and the modules that it requires: read, checked and
+/// turned into Lua. A look reads only what has changed since the last one.
 /// </summary>
 public sealed class Sources(Project project, Names names) : IDisposable
 {
@@ -28,6 +28,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
     ];
 
     private readonly SortedDictionary<string, Source> _all = new(StringComparer.Ordinal);
+    private HashSet<string> _unseen = []; // files known from before that this look has not found
     private readonly HashSet<string> _waiting = []; // changed since Take
     private readonly HashSet<string> _unchecked = []; // changed since Problems
     private readonly List<string> _gone = []; // files that the checker still knows
@@ -41,16 +42,49 @@ public sealed class Sources(Project project, Names names) : IDisposable
     public IEnumerable<(string File, string Lua)> Lua =>
         _all.Values.Select(s => (s.File, s.Read?.Lua ?? ""));
 
-    // The checker knows a map's code by the name that `require` takes.
+    // What the modules in use have taken over from the game, with the module and what to use.
+    private readonly Dictionary<string, (string Module, string Use)> _taken = [];
+    private string? _clash; // two that have taken over the same
+
+    // The checker knows a map's code by the name that `require` takes. The modules come last, since
+    // they are known once the files that require them are read, each by one of those before it.
     private IEnumerable<Source> Found()
     {
         IEnumerable<Source> In(string folder, string file, string module, bool map) =>
             Project.Files(folder, "*.luau").Select(
                 f => new Source(file + f.Name, f.Path, module + f.Name[..^".luau".Length], map));
-        return In(project.Core, "core/", "core/", false)
+        var ours = In(project.Core, "core/", "core/", false)
             .Concat(In(Path.Combine(AppContext.BaseDirectory, "lua"), "tool/", "tool/", false))
             .Concat(In(Path.Combine(project.Folder, "code"), "code/", "", true))
             .Concat(In(Path.Combine(project.Folder, "scenes"), "scenes/", "scenes:", true));
+        foreach (var source in ours) yield return source;
+        _taken.Clear();
+        _clash = null;
+        var brought = new HashSet<string>();
+        while (Next() is { } name)
+        {
+            // Windows would take @Units for @units too, and a map would have both
+            if (!Project.Folders(project.Modules).Contains(name[1..])) continue;
+            var folder = Path.Combine(project.Modules, name[1..]);
+            foreach (var source in In(folder, name + "/", name + "/", true))
+            {
+                yield return source.Module != name + "/init" ? source
+                    : new Source(source.File, source.Path, name, true);
+            }
+
+            var list = Path.Combine(folder, "instead.txt");
+            if (!File.Exists(list)) continue;
+            foreach (var (taken, use) in Names.Taken(Project.Text(list)))
+            {
+                if (_taken.TryAdd(taken, (name, use))) continue;
+                _clash = $"{_taken[taken].Module} and {name} both take over {taken}: "
+                    + "a map can have one of them";
+            }
+        }
+
+        string? Next() => _all.Values.Where(s => !_unseen.Contains(s.File))
+            .SelectMany(s => s.Read?.Requires ?? []).Where(r => r.StartsWith('@'))
+            .Select(r => r.Split('/')[0]).FirstOrDefault(brought.Add);
     }
 
     // While an editor saves a file, it is locked or empty for a moment.
@@ -81,7 +115,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
     /// <summary>Reads what is new or has changed. Says whether anything has.</summary>
     public bool Look()
     {
-        var gone = _all.Keys.ToHashSet();
+        _unseen = [.. _all.Keys];
         var changed = false;
         foreach (var found in Found())
         {
@@ -89,7 +123,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
             var known = _all.TryGetValue(found.File, out var source);
             var text = known && source!.Time == time ? source.Text : Text(found.Path);
             if (text == null) continue;
-            gone.Remove(found.File);
+            _unseen.Remove(found.File);
             source ??= found;
             source.Time = New(time) ? default : time;
             if (known && source.Text == text) continue;
@@ -108,7 +142,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
             _unchecked.Add(source.File);
         }
 
-        foreach (var file in gone)
+        foreach (var file in _unseen)
         {
             _gone.Add(_all[file].Module);
             _all.Remove(file);
@@ -116,7 +150,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
             _unchecked.Add(file);
         }
 
-        return changed || gone.Count > 0;
+        return changed || _unseen.Count > 0;
     }
 
     /// <summary>The Lua of what has changed since the last time. Null: the file is gone.</summary>
@@ -141,6 +175,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
             return ["there is no code/main.luau, which plays when the map starts"];
         }
 
+        if (_clash != null) return [_clash];
         Finish();
         Check();
         if (_late!.Wait(milliseconds)) Finish();
@@ -176,6 +211,8 @@ public sealed class Sources(Project project, Names names) : IDisposable
                 if (Told(source, use) is { } text) source.Told.Add((use.Line, text));
             }
 
+            if (source.Map) source.Told.AddRange(Lone(source));
+
             var lines = source.Told.Select(t => t.Line).ToHashSet();
             source.Told.AddRange(Say(source, all[source.Module])
                 .Where(t => !lines.Contains(t.Line) || !t.Text.StartsWith("there is no ")));
@@ -197,7 +234,8 @@ public sealed class Sources(Project project, Names names) : IDisposable
             source.Read = Luau.Read("do", code, true);
         }
 
-        var told = source.Read.Globals.Select(use => Told(source, use)).OfType<string>().ToList();
+        var told = source.Read.Globals.Select(use => Told(source, use)).OfType<string>()
+            .Concat(Lone(source).Select(l => l.Text)).ToList();
         if (_checker != null && told.Count == 0)
         {
             var found = _checker.Check(["do"], [new Module("do", source.Read.Shown, "map")]);
@@ -211,9 +249,9 @@ public sealed class Sources(Project project, Names names) : IDisposable
     {
         if (use.Written) return $"{use.Name} is not known here: write `local {use.Name}`";
         if (names.Missing(use.Name) is { } missing) return missing;
-        if (use.Alone && Names.Needs(use.Name) is { } call)
+        if (_taken.TryGetValue(use.Name, out var by) && !source.File.StartsWith(by.Module + "/"))
         {
-            return $"{use.Name}() does nothing by itself: call {call} on it";
+            return $"{use.Name} is {by.Module}'s: use {by.Use}";
         }
 
         var scene = source.File.StartsWith("scenes/");
@@ -222,10 +260,28 @@ public sealed class Sources(Project project, Names names) : IDisposable
             return scene ? null : $"{use.Name} is only for the files in scenes/";
         }
 
-        var late = scene || source.File == "code/main.luau";
-        return !late || !names.Makes(use.Name) ? null
-            : $"{use.Name} belongs in another file of code/: a map has its data before it plays";
+        var late = use.Name == "object" && (scene || source.File == "code/main.luau");
+        var makes = late && Regex.IsMatch(
+            source.Text.Split('\n')[use.Line - 1], @"\bobject\b(?!\.open\b)");
+        return !makes ? null
+            : "object data belongs in another file of code/: a map has its data before it plays";
     }
+
+    // What to say of a call whose result is lost although it does nothing by itself.
+    private string? Lone(Source source, string called)
+    {
+        var whole = source.Read!.Bound.GetValueOrDefault(called.Split('.')[0]) is { } to
+            ? to + called[called.Split('.')[0].Length..] : called;
+        var (module, name) = whole.LastIndexOf('.') is var dot and > 0
+            ? (whole[..dot], whole[(dot + 1)..]) : (source.Module, whole);
+        var from = _all.Values.FirstOrDefault(s => s.Module == module) ?? source;
+        var call = called is "each" or "during" ? ":run(name, body)"
+            : from.Read?.Events.Contains(name) == true ? ":on(body), :wait() or :ends()" : null;
+        return call == null ? null : $"{called}() does nothing by itself: call {call} on it";
+    }
+
+    private IEnumerable<(int Line, string Text)> Lone(Source source) => source.Read!.Lone
+        .Select(l => (l.Line, Text: Lone(source, l.Called)!)).Where(l => l.Text != null);
 
     // Asks for the files that have changed, and then for those that use them.
     private void Check()
@@ -241,7 +297,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
             _defined = string.Join('\n', declares);
             _unchecked.UnionWith(_all.Keys);
             var map = names.ForMap(declares.Concat(Scenes), project.Script);
-            _words = new Words(map.Text);
+            _words = new Words(map.Text, project.Modules);
             define.Add(map);
             if (project.OwnCore) define.Add(names.ForCore(declares));
         }

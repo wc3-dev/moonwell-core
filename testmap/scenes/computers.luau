@@ -1,17 +1,20 @@
+-- What one computer does and knows by itself.
+local plain = require "plain"
+
 local me, other = Player(0), Player(1)
 
 scene("what one computer does can't change the game", function()
-  local u = spawn("hfoo", me, at(0, 0))
+  local u = plain.unit("hfoo", me, 0, 0)
   only(me, function() KillUnit(u) end)
   only(me, function() RemoveUnit(u) end)
-  only(me, function() give(u, armor, 1) end)
-  only(me, function() died(u):on(function() end) end)
+  only(me, function() give(u, plain.armor, 1) end)
+  only(me, function() plain.dies(u):on(function() end) end)
   only(me, function() print(GetRandomInt(1, 2)) end)
   local told = errors()
   check("each is an error", #told == 5, #told)
   local all = table.concat(told)
   check("that names the function", all:find("RemoveUnit changes the game") ~= nil, all)
-  check("the unit lives", alive(u) and get(u, armor) == BlzGetUnitArmor(u))
+  check("the unit lives", plain.lives(u) and get(u, plain.armor) == BlzGetUnitArmor(u))
 end)
 
 scene("what differs between computers is only read there", function()
@@ -70,7 +73,7 @@ scene("a save file on one player's computer", function()
 end)
 
 scene("a text on one player's screen, as the manual writes it", function()
-  local hero = spawn("Hpal", me, at(0, 0))
+  local hero = plain.unit("Hpal", me, 0, 0)
   local function show(): ()
     local screen = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
     local life = BlzGetFrameByName("life", 0)

@@ -1,3 +1,6 @@
+-- What the tool's reader of Luau and the core see to in a map's own code.
+local plain = require "plain"
+
 scene("pairs goes in a fixed order", function()
   local words, order = {} :: {[string]: number}, {} :: {string}
   for i, w in { "pear", "fig", "apple", "plum" } do words[w] = i end
@@ -22,7 +25,7 @@ end)
 
 scene("a mistake with a name of the game's says which", function()
   local ok, why = pcall(function() KillUnit((5 :: any) :: unit) end)
-  local told = tostring(why):find("^scenes/limits.luau:%d+: .*KillUnit")
+  local told = tostring(why):find("^scenes/loops.luau:%d+: .*KillUnit")
   check("with its line", not ok and told ~= nil, why)
   ok, why = pcall(function()
     local all: any = getmetatable("").__index
@@ -33,7 +36,7 @@ end)
 
 scene("errors in what the game calls are told", function()
   local group = own(CreateGroup(), DestroyGroup)
-  GroupAddUnit(group, spawn("hfoo", Player(0), at(0, 0)))
+  GroupAddUnit(group, plain.unit("hfoo", Player(0), 0, 0))
   ForGroup(group, function() error("in the group") end)
   local told = errors()
   check("not lost", #told == 1 and told[1]:find("in the group") ~= nil, told[1])

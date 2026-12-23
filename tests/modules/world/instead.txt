@@ -1,0 +1,2 @@
+World.spawn: CreateUnit CreateUnitAtLoc
+give(unit, World.paused, true): PauseUnit BlzPauseUnitEx

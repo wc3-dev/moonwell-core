@@ -1,43 +1,5 @@
-local more = require "more"
-
--- Hurts a unit by a plain amount that armor takes its part of.
-local function blow(by: unit, target: unit, amount: number): ()
-  UnitDamageTarget(by, target, amount, true, false, ATTACK_TYPE_HERO, DAMAGE_TYPE_NORMAL, nil)
-end
-
-local function pair(): (unit, unit)
-  local a, b = spawn("hfoo", Player(0), at(0, 0)), spawn("hfoo", Player(1), at(200, 0))
-  give(a, paused, true)
-  give(b, paused, true)
-  return a, b
-end
-
-scene("died: on, wait and ends", function()
-  local a, b = pair()
-  local heard: {string}, ended = {}, false
-  died(a):on(function(d)
-    table.insert(heard, if d.unit == a and d.killer == b then "a by b" else "?")
-  end)
-  died(nil, b):on(function() table.insert(heard, "by b") end)
-  died():on(function() table.insert(heard, "any") end)
-  died(b):on(function() table.insert(heard, "b") end)
-  run("until he dies", function()
-    atEnd(function() ended = true end)
-    died(a):ends()
-    wait(9)
-  end)
-  run("kills", function()
-    wait(0.1)
-    blow(b, a, 9999)
-  end)
-  local d = died(a):wait()
-  check("what happened is given", d.unit == a and d.killer == b)
-  check("the script ended with him", ended)
-  wait(0.02) -- a script that waits goes on at once, before those that are told after it
-  table.sort(heard)
-  local all = table.concat(heard, ", ")
-  check("to him, by the other, and any", all == "a by b, any, by b", all)
-end)
+-- Things that happen: the map's own and the game's.
+local plain = require "plain"
 
 scene("on lasts as long as its script, and each time has a script of its own", function()
   local solved = event("solved") :: Event<string>
@@ -78,143 +40,85 @@ scene("an event of the map's own, told to one and by another", function()
   check("or only both", both == 1, both)
 end)
 
-scene("an event of the game's that the core does not have", function()
+scene("the game's: on, wait and ends", function()
+  local a, b = plain.unit("hfoo", Player(0), 0, 0), plain.unit("hfoo", Player(1), 200, 0)
+  local heard: {string}, ended = {}, false
+  plain.dies(a):on(function(d)
+    table.insert(heard, if d.unit == a and d.killer == b then "a by b" else "?")
+  end)
+  plain.dies(nil, b):on(function() table.insert(heard, "by b") end)
+  plain.dies():on(function() table.insert(heard, "any") end)
+  plain.dies(b):on(function() table.insert(heard, "b") end)
+  run("until he dies", function()
+    atEnd(function() ended = true end)
+    plain.dies(a):ends()
+    wait(9)
+  end)
+  run("kills", function()
+    wait(0.1)
+    UnitDamageTarget(b, a, 9999, true, false, ATTACK_TYPE_HERO, DAMAGE_TYPE_NORMAL, nil)
+  end)
+  local d = plain.dies(a):wait()
+  check("what happened is given", d.unit == a and d.killer == b)
+  check("the script ended with him", ended)
+  wait(0.02) -- a script that waits goes on at once, before those that are told after it
+  table.sort(heard)
+  local all = table.concat(heard, ", ")
+  check("to him, by the other, and any", all == "a by b, any, by b", all)
+end)
+
+scene("the game's, of a kind that needs a trigger of its own", function()
   local spot = own(Rect(-300, -1900, 0, -1600), RemoveRect)
   local region = own(CreateRegion(), RemoveRegion)
   RegionAddRect(region, spot)
   local entered = event("entered", function(t) TriggerRegisterEnterRegion(t, region, nil) end,
     function() return GetTriggerUnit(), GetTriggerUnit() end)
-  local u, came = spawn("hfoo", Player(0), at(-600, -1750)), 0
+  local u, came = plain.unit("hfoo", Player(0), -600, -1750), 0
   entered(u):on(function() came += 1 end)
   IssuePointOrder(u, "move", -150, -1750)
   local how = race(function() entered(u):wait() end, function() wait(4) end)
   check("he is seen to enter, once", how == 1 and came == 1, came)
 end)
 
-scene("an event of several kinds at once", function()
-  local u, orders = spawn("hfoo", Player(0), at(0, 0)), 0
-  more.ordered(u):on(function() orders += 1 end)
+scene("the game's, of several kinds at once", function()
+  local ordered = event("ordered", {
+    EVENT_PLAYER_UNIT_ISSUED_ORDER, EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER,
+  }, function() return GetIssuedOrderId(), GetTriggerUnit() end)
+  local u, orders = plain.unit("hfoo", Player(0), 0, 0), 0
+  ordered(u):on(function() orders += 1 end)
   IssuePointOrder(u, "move", 300, 0)
   IssueImmediateOrder(u, "stop")
   check("both kinds of order are told", orders == 2, orders)
 end)
 
-scene("a hit can be taken, changed and read as it lands", function()
-  local a, b = pair()
-  local full = GetWidgetLife(b)
-  run("one shield", function()
-    local w = wound(b):wait()
-    w.amount = 0
+scene("one that has happened already is not waited for", function()
+  local built: {[string]: boolean}, log = {}, {} :: {string}
+  local done = event("done", nil, nil, function(what: string): string?
+    return if built[what] then what .. " stands" else nil
   end)
-  blow(a, b, 100)
-  check("the first is taken", GetWidgetLife(b) == full, GetWidgetLife(b))
-  local seen = 0
-  hurt(b):on(function(w) seen = w.amount end)
-  blow(a, b, 100)
-  local lost = full - GetWidgetLife(b)
-  check("the second is not", lost > 50, lost)
-  check("hurt gives what came through", math.abs(seen - lost) < 0.1, seen)
-end)
-
-scene("two scripts change a hit, made in either order", function()
-  local a, b = pair()
-  local c = spawn("hfoo", Player(1), at(200, 200))
-  give(c, paused, true)
-  local function twice(h: Hit): () h.times *= 2 end
-  local function thirty(h: Hit): () h.plus += 30 end
-  hit(b):on(twice)
-  hit(b):on(thirty)
-  hit(c):on(thirty)
-  hit(c):on(twice)
-  blow(a, b, 40)
-  blow(a, c, 40)
-  local one, two = GetWidgetLife(b), GetWidgetLife(c)
-  check("the order does not matter", math.abs(one - two) < 0.5, one - two)
-end)
-
-scene("four features that know nothing of each other meet in one hit", function()
-  local seen: {[string]: boolean}, kinds = {}, 0
-  more.everyHit = true
-  atEnd(function() more.everyHit = false end)
-  for n = 0, 23 do
-    local x = n * 60 - 700
-    local a, b = spawn("Hpal", Player(0), at(x, 1500)), spawn("hfoo", Player(1), at(x, 1700))
-    give(a, paused, true)
-    give(b, paused, true)
-    SetWidgetLife(a, 100)
-    local left = function(): number return 0 end
-    local make = {
-      function() more.crit(a, 2) end,
-      function() left = more.shield(b, 30) end,
-      function()
-        give(a, more.lifesteal, 0.5)
-        more.leech(a)
-      end,
-      function() more.thorns(b, 10) end,
-    }
-    local rest, k = { 1, 2, 3, 4 }, n
-    for i = 4, 1, -1 do -- each of the 24 orders once
-      make[table.remove(rest, k % i + 1) or 1]()
-      k = k // i
-    end
-    blow(a, b, 40)
-    local how = `target {GetWidgetLife(b)}, attacker {GetWidgetLife(a)}, shield {left()}`
-    if not seen[how] then kinds += 1 end
-    seen[how] = true
-  end
-  check("24 orders, one result", kinds == 1, kinds)
-end)
-
-scene("a script that strikes another while a hit is worked out", function()
-  local a, b = pair()
-  local c, d = spawn("hfoo", Player(1), at(200, 200)), spawn("hfoo", Player(1), at(200, 400))
-  hit(b):on(function(h)
-    blow(a, d, 20)
-    h.plus += 30
-  end)
-  hit(c):on(function(h) h.plus += 30 end)
-  blow(a, b, 40)
-  blow(a, c, 40)
-  local full = BlzGetUnitMaxHP(b)
-  check("both keep their own amount", math.abs(GetWidgetLife(b) - GetWidgetLife(c)) < 0.1)
-  check("so does the one in the middle", full - GetWidgetLife(d) < 21, full - GetWidgetLife(d))
-end)
-
-scene("three hundred units are listened to", function()
-  local by, heard = spawn("hfoo", Player(0), at(0, 1000)), 0
-  local units: {unit} = {}
-  for i = 1, 300 do
-    units[i] = spawn("hfoo", Player(1), at(-1500 + i % 25 * 60, 900 + i // 25 * 40))
-    hit(units[i]):on(function() heard += 1 end)
-  end
-  for _, u in units do blow(by, u, 0.1) end
-  check("each hears its own", heard == 300, heard)
-end)
-
-scene("a unit that is dead or removed counts as one that has died", function()
-  local log: {string} = {}
-  local a, b, c = spawn("hfoo", Player(0), at(0, 0)), spawn("hfoo", Player(0), at(100, 0)),
-    spawn("hfoo", Player(0), at(200, 0))
-  died():on(function() table.insert(log, "on") end)
-  run("ends with c", function()
-    died(c):ends()
-    atEnd(function() table.insert(log, "end") end)
+  done("camp"):on(function() table.insert(log, "on") end)
+  run("waits", function() table.insert(log, done("camp"):wait()) end)
+  run("ends with it", function()
+    done("camp"):ends()
+    atEnd(function() table.insert(log, "ended") end)
     wait(99)
   end)
-  run("waits for c", function()
-    local d = died(c):wait()
-    table.insert(log, "wait " .. tostring(d.unit == c and d.killer == nil))
-    wait(99)
-  end)
-  RemoveUnit(c)
+  check("they wait", #log == 0, #log)
+  built.camp = true
+  refresh("camp") -- it was built without a word
   local all = table.concat(log, ", ")
-  check("who waits goes on, who ends with it ends, on hears nothing", all == "end, wait true", all)
-  KillUnit(b)
-  KillUnit(a)
-  for _, u in ipairs { a, b, c } do died(u):wait() end -- one after the other, all dead by now
+  check("who waits hears it, and on does not", all == "camp stands, ended", all)
+  check("who asks later has it at once", done("camp"):wait() == "camp stands")
   local late = run("late", function()
-    died(b):ends()
+    done("camp"):ends()
     wait(99)
   end)
-  check("who would end with a dead one ends", late.over)
+  check("and who would end with it ends", late.over)
+end)
+
+scene("five hundred things are listened to", function()
+  local told, heard = event("told") :: Event<number>, 0
+  for i = 1, 500 do told(i):on(function(n) heard += n end) end
+  for i = 1, 500 do happen(told, 1, i) end
+  check("each hears its own", heard == 500, heard)
 end)

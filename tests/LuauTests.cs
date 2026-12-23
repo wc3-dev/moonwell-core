@@ -192,17 +192,34 @@ public sealed class LuauTests
     }
 
     [Theory]
-    [InlineData("a(b(1), (2))", true)]
-    [InlineData("a()", true)]
-    [InlineData("a():b()", false)]
-    [InlineData("a()()", false)]
-    [InlineData("a.b()", false)]
-    [InlineData("local a a()", false)]
-    [InlineData("print(a())", false)]
-    public void ACallThatIsAWholeStatementIsKnown(string code, bool alone)
+    [InlineData("a(b(1), (2))", "a")]
+    [InlineData("a()", "a")]
+    [InlineData("a.b()", "a.b")]
+    [InlineData("local a = b a()", "a")]
+    [InlineData("a():b()", "")]
+    [InlineData("a()()", "")]
+    [InlineData("a.b.c()", "")]
+    [InlineData("a:b()", "")]
+    [InlineData("print(a())", "print")]
+    public void ACallThatIsAWholeStatementIsKnown(string code, string called)
     {
-        var globals = Luau.Read("test.luau", code).Globals;
-        Assert.Equal(alone, globals.Contains(new Use("a", 1, false, true)));
+        var lone = Luau.Read("test.luau", code).Lone;
+        Assert.Equal(called, string.Concat(lone.Select(l => l.Called)));
+    }
+
+    [Fact]
+    public void WhatLocalsStandForIsKnown()
+    {
+        var read = Luau.Read("test.luau", """
+            local Units, rules = require "@units", require("rules")
+            local near, died = Units.near, Units.died
+            local far, one = near, Units.near(1)
+            Units.born = event("born")
+            """);
+        Assert.Equal(
+            ["Units=@units", "died=@units.died", "near=@units.near", "rules=rules"],
+            read.Bound.Select(b => $"{b.Key}={b.Value}").Order(StringComparer.Ordinal));
+        Assert.Equal(["born"], read.Events);
     }
 
     // These the checker compares with a type that it has guessed. ^ shows the places.

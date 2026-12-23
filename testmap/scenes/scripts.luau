@@ -1,3 +1,6 @@
+-- Scripts: how they begin, wait and end.
+local plain, early = require "plain", require "early"
+
 local function close(a: number, b: number): boolean return math.abs(a - b) < 0.011 end
 
 -- Seconds by the game's own time of day, in which an hour takes 20 of them.
@@ -6,7 +9,7 @@ local function sun(): number return GetFloatGameState(GAME_STATE_TIME_OF_DAY) * 
 scene("a script ends when its body returns, and what it made goes", function()
   local u: unit, order = nil :: any, {} :: {string}
   local s = run("one", function()
-    u = spawn("hfoo", Player(0), at(0, 0))
+    u = plain.unit("hfoo", Player(0), 0, 0)
     atEnd(function() table.insert(order, "first") end)
     atEnd(function() table.insert(order, "last") end)
     run("inner", function()
@@ -15,9 +18,9 @@ scene("a script ends when its body returns, and what it made goes", function()
     end)
     wait(0.1)
   end)
-  check("it runs at once", alive(u))
+  check("it runs at once", plain.lives(u))
   wait(0.12)
-  check("the unit is gone", not alive(u) and s.over)
+  check("the unit is gone", not plain.lives(u) and s.over)
   local all = table.concat(order, " ")
   check("the newest goes first", all == "inner last first", all)
 end)
@@ -60,14 +63,15 @@ scene("wait and now keep the game's time", function()
 end)
 
 scene("a wait for ever ends with its script", function()
+  local ended = false
   local s = run("keeps", function()
-    spawn("hfoo", Player(0), at(0, 0))
+    atEnd(function() ended = true end)
     wait(math.huge)
   end)
   wait(1)
-  check("it goes on", not s.over and #near(at(0, 0), 100) == 1)
+  check("it goes on", not s.over and not ended)
   stop(s)
-  check("until it is stopped", #near(at(0, 0), 100) == 0)
+  check("until it is stopped", s.over and ended)
 end)
 
 scene("waitUntil gives what it waited for", function()
@@ -163,7 +167,7 @@ scene("an error ends its script and what it made, and nothing else", function()
   local u: unit = nil :: any
   local after = false
   run("wrong", function()
-    u = spawn("hfoo", Player(0), at(0, 0))
+    u = plain.unit("hfoo", Player(0), 0, 0)
     wait(0.1)
     local nothing: any = nil
     print(nothing.x)
@@ -174,7 +178,7 @@ scene("an error ends its script and what it made, and nothing else", function()
   end)
   wait(0.3)
   local told = errors()
-  check("the unit is gone", not alive(u))
+  check("the unit is gone", not plain.lives(u))
   check("the other went on", after)
   check("the error names its line and script", #told == 1
     and told[1]:find("^scenes/scripts.luau:%d+: .*in map > .* > wrong%)$") ~= nil, told[1])
@@ -196,7 +200,6 @@ scene("only a script can wait, and not as it ends", function()
   check("it has ended all the same", s.over)
   local told = errors()
   check("with an error", #told == 1 and told[1]:find("can't wait as it ends") ~= nil, told[1])
-  near(at(0, 0), 100, function() return true end)
 end)
 
 scene("a thousand scripts wake at each step", function()
@@ -216,24 +219,25 @@ scene("a thousand scripts wake at each step", function()
 end)
 
 scene("what is made as a script ends goes at once", function()
-  local u, notes = spawn("hfoo", Player(0), at(0, 0)), 0
-  local was, inside = get(u, armor), 0
+  local u, notes = plain.unit("hfoo", Player(0), 0, 0), 0
+  local was, inside = get(u, plain.armor), 0
   run("short", function()
     atEnd(function()
-      give(u, armor, 5)
-      inside = get(u, armor)
+      give(u, plain.armor, 5)
+      inside = get(u, plain.armor)
       run("too late", function() notes += 1 end)
       detach("lasts", function()
-        give(u, armor, 2)
+        give(u, plain.armor, 2)
         wait(0.2)
       end)
     end)
   end)
-  check("nothing stays but what is detached", get(u, armor) == was + 2, get(u, armor) - was)
+  local stays = get(u, plain.armor) - was
+  check("nothing stays but what is detached", stays == 2, stays)
   check("it did not outlive the call", inside == was, inside - was)
   check("a script that starts then does not run", notes == 0)
   wait(0.3)
-  check("and that ends too", get(u, armor) == was)
+  check("and that ends too", get(u, plain.armor) == was)
 end)
 
 scene("race with one function waits for it", function()
@@ -246,4 +250,11 @@ scene("own says when the game has made nothing", function()
   local ok, why = pcall(function() own(CreateItem(0, 0, 0), RemoveItem) end)
   local told = tostring(why):find("^scenes/scripts.luau:%d+: there is nothing")
   check("with the line", not ok and told ~= nil, why)
+end)
+
+scene("what a file starts as it is loaded begins when all are there", function()
+  check("not before", early.first == "all files are loaded", early.first)
+  check("at the very start, before anything else plays", early.at == 0, early.at)
+  local s = run("one", function() early.ran = true end)
+  check("and from then on at once", early.ran and s.over)
 end)

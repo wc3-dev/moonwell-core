@@ -1,6 +1,6 @@
 -- Numbers that change: what scripts give and multiply adds up, and goes back in any order.
 
----A number, or something on or off, of a unit, a player or anything else.
+---A number, or something on or off, of anything.
 ---With `write`, and `read` if the game has that, it is one that the game keeps.
 export type Stat<O, T> = {
   name: string, base: T, read: ((O) -> T)?, write: ((O, T) -> ...any)?, [string]: never,
@@ -62,14 +62,13 @@ local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (an
   settle(o, s, h)
   atEnd(function()
     inner.forget(h.claims, mine)
-    if held[o] ~= stats then return end -- the unit is gone
     settle(o, s, h)
     if #h.claims == 0 then stats[s] = nil end
     if next(stats) == nil then held[o] = nil end
   end)
   return function(now)
     mine.value = now
-    if held[o] == stats and stats[s] == h then settle(o, s, h) end
+    if stats[s] == h then settle(o, s, h) end
   end
 end
 
@@ -94,78 +93,15 @@ function get<O, T>(of: O, stat: Stat<O, T>): T
   return value
 end
 
-function inner.forgetNumbers(of: any): () held[of] = nil end
-
----Writes a unit's numbers again, once it has turned into another type: the game drops some then.
-function inner.writeAgain(u: unit): ()
+---Looks at a thing again that the game has changed by itself: a unit that has turned into another
+---type or is gone. It gets again what scripts give it, and nobody waits for what has happened.
+function refresh(thing: any): ()
+  inner.wake(thing)
   for _, s in ipairs(written) do
-    local h = held[u] and held[u][s]
+    local h = held[thing] and held[thing][s]
     if not h then continue end
-    if s.write and not s.read then s.write(u, s.base) end -- the game counts pauses
+    if s.write and not s.read then s.write(thing, s.base) end -- one that counts, as pauses do
     h.wrote = nil
-    settle(u, s, h)
+    settle(thing, s, h)
   end
 end
-
----- the game's own, made the way a map makes its own ----
-
----Armor, with what the game itself adds.
-armor = {
-  name = "armor", base = 0, read = BlzGetUnitArmor, write = BlzSetUnitArmor,
-} :: Stat<unit, number>
-
--- One that is not permanent goes as soon as the unit turns into another type.
-function inner.ability(u: unit, code: number, yes: boolean): ()
-  if yes then UnitAddAbility(u, code) else UnitRemoveAbility(u, code) end
-  UnitMakeAbilityPermanent(u, yes, code)
-end
-
--- Damage and the pace of attacks sit in abilities, as those of the game's items do. No unit and no
--- item of the game's has these two.
-local function bonus(u: unit, id: string, by: number, set: (ability) -> ...any): ()
-  local code = FourCC(id)
-  inner.ability(u, code, by ~= 0)
-  if by ~= 0 then set(BlzGetUnitAbility(u, code)) end
-end
-
----What a unit's attacks deal, without the dice. What scripts add shows as that of an item.
-damage = {
-  name = "damage", base = 0,
-  read = function(u) return BlzGetUnitBaseDamage(u, 0) end,
-  write = function(u, value: number)
-    local by = math.floor(value - BlzGetUnitBaseDamage(u, 0) + 0.5)
-    bonus(u, "ADN5", by, function(a)
-      BlzSetAbilityIntegerLevelField(a, ABILITY_ILF_ATTACK_BONUS, 0, by)
-    end)
-  end,
-} :: Stat<unit, number>
-
----How fast a unit walks.
-speed = {
-  name = "speed", base = 0, read = GetUnitDefaultMoveSpeed, write = SetUnitMoveSpeed,
-} :: Stat<unit, number>
-
----How fast a unit attacks: 1 is its usual pace, and 1.5 half as fast again.
----Agility and items add to it, and the game keeps it between 0.2 and 5.
-attackSpeed = {
-  name = "attack speed", base = 1,
-  write = function(u, value: number)
-    bonus(u, "AASw", value - 1, function(a)
-      BlzSetAbilityRealLevelField(a, ABILITY_RLF_ATTACK_SPEED_INCREASE_ISX1, 0, value - 1)
-    end)
-  end,
-} :: Stat<unit, number>
-
----A paused unit does nothing.
-paused = { name = "paused", base = false, write = BlzPauseUnitEx } :: Stat<unit, boolean>
-
----An invulnerable unit can't be hurt or aimed at.
-invulnerable = {
-  name = "invulnerable", base = false, read = BlzIsUnitInvulnerable, write = SetUnitInvulnerable,
-} :: Stat<unit, boolean>
-
----A hidden unit is not seen, and nothing finds it.
-hidden = {
-  name = "hidden", base = false, read = IsUnitHidden,
-  write = function(u, yes) ShowUnit(u, not yes) end,
-} :: Stat<unit, boolean>

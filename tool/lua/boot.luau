@@ -7,6 +7,12 @@ function mw.load(file: string, seen: any): () -> any
   return code or error(problem, 0)
 end
 
+-- The file that `require` means: `code/a/b.luau`, or one of a module, which begins with an @.
+local function path(name: string): string
+  if name:sub(1, 1) ~= "@" then return `code/{name}.luau` end
+  return if name:find("/") then `{name}.luau` else `{name}/init.luau`
+end
+
 -- Every file is loaded once, in the order of the names, also one that nothing requires.
 local function loader(map: any): (string) -> any
   local kept: any, loading: any = {}, {}
@@ -25,12 +31,11 @@ end
 
 ---Starts the core anew and loads all files of the map in these folders, but for `main`.
 function mw.fresh(...: string): any
-  mw.taken = {} -- the blank spells in use
   local map = mw.load("core/start.luau", _G)()(mw)
   mw.map = map
   mw.loops(map.names, map.core.now)
   local need, list = loader(map), {} :: {string}
-  rawset(map.names, "require", function(name) return need(`code/{name}.luau`) end)
+  rawset(map.names, "require", function(name) return need(path(name)) end)
   if mw.ready then mw.ready(map) end
   for file: string in next, mw.files do
     for _, folder in ipairs { ... } do
@@ -40,6 +45,10 @@ function mw.fresh(...: string): any
   end
   table.sort(list)
   for _, file in ipairs(list) do need(file) end
+  if not mw.opened then -- the code is still what the map was made from
+    mw.opened = {}
+    for _, o in ipairs(map.inner.objects) do mw.opened[o.value.id] = o.value end
+  end
   return map
 end
 
@@ -49,13 +58,10 @@ function mw.main(): ()
   map.play("main", mw.load("code/main.luau", map.names))
 end
 
--- What happens with errors and prints, and with spells that the open map does not have yet. A map
--- in development does it in another way.
+-- What happens with errors and prints. A map in development does it in another way.
 mw.tell = mw.tell or function(text)
   DisplayTimedTextToPlayer(GetLocalPlayer(), 0, 0, 30, text)
 end
-mw.blank = mw.blank or function() end
-mw.fit = mw.fit or function() end
 
 if main then
   local theirs = main

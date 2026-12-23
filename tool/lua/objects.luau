@@ -5,18 +5,14 @@ local put = (_G :: any).put -- the tool's
 mw.tell = function(text) put("tell", "", 0, text) end
 
 for _, object: any in ipairs(mw.fresh("code/").inner.objects) do
-  local function all(values: any, within: string): ()
-    for name, value in next, values do
-      local key = within .. name
-      if key == "fields" then
-        all(value, "fields.")
-      elseif type(value) == "table" then
-        for i, one in ipairs(value) do put("field", key, i, one) end
-      elseif type(value) ~= "function" then
-        put("field", key, 0, value)
-      end
+  put("object", object.kind, 0, object.value.id)
+  for name, value in next, object.value do
+    if type(value) == "table" then
+      for i, one in ipairs(value) do put("field", name, i, one) end
+    else
+      put("field", name, 0, value)
     end
   end
-  put("object", object.kind, 0, object.value.id)
-  all(object.value, "")
+  if object.fixed then put("fixed", "", 0, true) end
+  for _, name in ipairs(object.fixed or {}) do put("fixed", name, 0, true) end
 end

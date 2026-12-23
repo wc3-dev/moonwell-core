@@ -5,14 +5,20 @@ using Mw.Code;
 
 namespace Mw;
 
-/// <summary>A unit type, a spell or the like, with its values as the code gives them.</summary>
+/// <summary>A unit type, an ability or the like, with its values as the code gives them.</summary>
 public sealed record Thing(
     string Kind, string Id, List<(string Name, int Rank, object Value)> Values)
 {
+    /// <summary>
+    /// The fields that change only when the map is opened again, if the code sees to the others
+    /// while the map plays, and to a thing that is newer than the open map.
+    /// </summary>
+    public List<string>? Fixed { get; set; }
+
     public string From => Value("from") as string ?? "";
-    public string Name => Value("name") as string ?? Id;
-    public string Target => Value("target") as string ?? "none";
-    public int Ranks => Number("ranks", 1);
+
+    // a text for each level is a list
+    public string Name => Value("name") as string ?? Value("tooltipNormal") as string ?? Id;
 
     public int Number(string name, int otherwise) =>
         Value(name) is { } value ? (int)Convert.ToSingle(value) : otherwise;
@@ -45,6 +51,7 @@ public static class Objects
         {
             if (a[0] is "tell") wrong.Add(((string)a[3]!).Replace("ERROR ", ""));
             else if (a[0] is "object") things.Add(new Thing((string)a[1]!, (string)a[3]!, []));
+            else if (a[0] is "fixed") (things[^1].Fixed ??= []).Add((string)a[1]!);
             else things[^1].Values.Add(((string)a[1]!, (int)a[2]!, a[3]!));
             return [];
         });

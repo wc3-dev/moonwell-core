@@ -8,12 +8,12 @@
 --   load(file, seen)  a file of the core as a function, to run with these names
 --   tell(text)        where errors and prints go
 --   natives           the names of the game's functions, by what they do: changes, own, private
---   spells            the spells that the open map has: id -> { target, ranks, order }
---   blank(spell), fit(unit, spell)  for spells that are newer than the open map
+--   finished          whether this is the finished map
+--   opened            the object data that the open map holds, by its id, if that can be older
 
 -- the core's names that change the game
 local CHANGES = "run detach stop wait waitUntil race each during atEnd own happen give multiply "
-  .. "spawn effect teach only ask"
+  .. "refresh only ask"
 -- Lua's own that a map uses as they are
 local LUA = "assert error getmetatable ipairs pcall rawequal rawget rawlen rawset select string "
   .. "table tonumber tostring type utf8"
@@ -28,8 +28,8 @@ local WHY: {[string]: string} = {
 return function(setup: any): any
   local raw = _G :: any
   local inner: any, core: any, names: any, known: any = {}, {}, {}, {}
-  inner.tell, inner.spells, inner.errors = setup.tell, setup.spells, {}
-  inner.blank, inner.fit = setup.blank, setup.fit
+  inner.tell, inner.errors = setup.tell, {}
+  inner.finished, inner.opened = setup.finished == true, setup.opened
   function inner.report(problem: any, where: string): ()
     inner.errors[#inner.errors + 1] = `{problem} (in {where})`
     setup.tell("ERROR " .. inner.errors[#inner.errors])
@@ -37,20 +37,29 @@ return function(setup: any): any
 
   for name, value in next, raw do core[name], known[name] = value, true end
   core.inner, known.inner = inner, true
-  for _, name in ipairs { "scripts", "events", "numbers", "places", "objects", "player" } do
+  for _, name in ipairs { "scripts", "events", "changes", "objects", "computers" } do
     setup.load(`core/{name}.luau`, core)()
   end
 
   ---- the names that a map's files see ----
 
+  -- An error with the line of the map that called a guarded function, also through a module.
+  local function wrong(problem: string): ()
+    for level = 4, 12 do -- pcall counts as one
+      local _, place = pcall(error, "", level)
+      if place ~= "" and place:sub(1, 1) ~= "@" then error(problem, level - 1) end
+    end
+    error(problem, 3)
+  end
+
   local function guard(name: string, act: any, kind: string, native: boolean?): any
     local refused = if WHY[kind] then kind == "changes" else nil
     return function(...)
-      if inner.alone == refused then error(name .. WHY[kind], 2) end
+      if inner.alone == refused then wrong(name .. WHY[kind]) end
       if not native then return act(...) end
       local ok, value = pcall(act, ...)
-      if ok then return value end
-      error((tostring(value):gsub("'%?'", `'{name}'`, 1)), 2) -- told where the map called it
+      if not ok then wrong((tostring(value):gsub("'%?'", `'{name}'`, 1))) end
+      return value
     end
   end
 
@@ -63,7 +72,6 @@ return function(setup: any): any
   end
   for name, value in next, core do if not known[name] then names[name] = value end end
   for name in CHANGES:gmatch("%S+") do names[name] = guard(name, core[name], "changes") end
-  names.RemoveUnit = guard("RemoveUnit", inner.remove, "changes")
   for name in CALLS:gmatch("%S+") do
     names[name] = function(what, a, b)
       local function safe(act: any): any
@@ -106,7 +114,7 @@ return function(setup: any): any
     local clock = CreateTimer()
     core.own(clock, function() DestroyTimer(clock) end)
     TimerStart(clock, 0.02, true, function() inner.safely("the clock", inner.step) end)
-    inner.listen()
+    inner.begin()
     return inner.start(name, body, inner.world, true)
   end
   return map

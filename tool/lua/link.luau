@@ -168,5 +168,5 @@ function mw.start(): ()
     write()
   end)
   mw.tell("open")
-  if mw.first then mw.play(0) end
+  if mw.first then mw.play(0) else mw.again("code/") end
 end

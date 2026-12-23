@@ -30,7 +30,7 @@ end
 local noted: {[string]: boolean} = {}
 local function note(child: any): ()
   local name = if type(child) == "table" and child.began == tick then path(child) else nil
-  if not name or noted[name] then return end
+  if not name or noted[name] or world.over then return end
   noted[name] = true
   inner.tell(`NOTE {name} ended as it began, since the script that started it was over: `
     .. "let that one wait, or use detach")
@@ -50,6 +50,9 @@ local function resume(s: Script, value: any): ()
   end
 end
 
+-- What the map's files start as they are loaded begins when all of them are there.
+local playing, early = false, {} :: {Script}
+
 local function start(name: string, body: () -> (), parent: Script, stays: boolean): Script
   local s = new(name, parent, stays)
   s.thread, s.over = coroutine.create(body), parent.over
@@ -57,10 +60,17 @@ local function start(name: string, body: () -> (), parent: Script, stays: boolea
     note(s)
   else
     parent.made[#parent.made + 1] = s
-    resume(s)
+    if playing then resume(s) else early[#early + 1] = s end
   end
   return s
 end
+
+---All files of the map are loaded: now it plays.
+function inner.begin(): ()
+  playing = true
+  for _, s in ipairs(early) do if not s.over then resume(s) end end
+end
+function inner.playing(): boolean return playing end
 
 ---Starts a script in the running one. It ends when its body returns, or with that one.
 function run(name: string, body: () -> ()): Script return start(name, body, current, false) end

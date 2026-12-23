@@ -1,0 +1,16 @@
+local camp, guard = require "camp", require "guard"
+
+scene("who stands by the fire is tougher, and heals", function()
+  local u = own(CreateUnit(Player(0), FourCC(guard.id), 100, 0, 270), RemoveUnit)
+  local plain = BlzGetUnitArmor(u)
+  SetWidgetLife(u, 100)
+  local fire = run("camp", function()
+    camp.make(0, 0, Player(0))
+    wait(math.huge)
+  end)
+  wait(1.2)
+  check("tougher", BlzGetUnitArmor(u) == plain + 5, BlzGetUnitArmor(u))
+  check("healed", GetWidgetLife(u) >= 120, GetWidgetLife(u))
+  stop(fire)
+  check("and as before when it is out", BlzGetUnitArmor(u) == plain, BlzGetUnitArmor(u))
+end)

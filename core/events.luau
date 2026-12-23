@@ -1,6 +1,6 @@
 -- Things that happen: the game's events and a map's own.
 
----Something that can happen, to a certain unit or by it, or at all.
+---Something that can happen, to a certain thing or by it, or at all.
 export type Happening<T> = {
   on: (self: Happening<T>, body: (T) -> ()) -> (),
   wait: (self: Happening<T>) -> T,
@@ -8,9 +8,6 @@ export type Happening<T> = {
 }
 export type Event<T> = (to: any, by: any) -> Happening<T>
 export type Tells = playerunitevent | {playerunitevent} | (trigger) -> ()
-export type Wound = { target: unit, source: unit?, attack: boolean, amount: number }
-export type Hit = Wound & { plus: number, times: number }
-export type Death = { unit: unit, killer: unit? }
 
 type Listeners = {[any]: {{ hear: (any) -> (), by: any, once: boolean?, gone: boolean }}}
 type Record = {
@@ -91,10 +88,16 @@ function inner.hear(from: Tells, name: string, heard: () -> ()): ()
   end))
 end
 
+local lasting: {Record} = {} -- the events that count when they have happened already
+
 ---Makes an event. `heard` gives what happened, to whom and by whom, each time the game tells it.
----Without `from` and `heard` it is one that only the map tells, with `happen`.
-function event<T>(name: string, from: Tells?, heard: (() -> (T?, ...any))?): Event<T>
-  local r: Record = { name = name, to = {}, by = {}, start = nil, past = nil }
+---Without `from` and `heard` it is one that only the map tells, with `happen`. `past` gives what
+---has happened to a thing already: whoever waits for that doesn't wait then.
+function event<T>(
+  name: string, from: Tells?, heard: (() -> (T?, ...any))?, past: ((any) -> T?)?
+): Event<T>
+  local r: Record = { name = name, to = {}, by = {}, start = nil, past = past }
+  if past then lasting[#lasting + 1] = r end
   local function made(to: any, by: any): any
     return if to == RECORD then r else setmetatable({ record = r, to = to, by = by }, Happening)
   end
@@ -119,6 +122,16 @@ function happen<T>(event: Event<T>, what: T, to: any, by: any): ()
   end
 end
 
+---Tells whoever waits for something that has happened to this thing already.
+function inner.wake(of: any): ()
+  for _, r in ipairs(lasting) do
+    for _, l in ipairs { table.unpack(r.to[of] or {}) } do
+      local what = if l.once and not l.gone then (r.past :: any)(of) else nil
+      if what then l.hear(what) end
+    end
+  end
+end
+
 ---Runs all the bodies until the first returns, ends the others, and gives its number.
 ---Gives 0 when all of them ended before they returned.
 function race(...: () -> ()): number
@@ -139,55 +152,3 @@ function race(...: () -> ()): number
   for _, part in ipairs(parts) do stop(part) end
   return first
 end
-
----- what happens to units ----
-
-type OfUnit<T> = (unit: unit?, by: unit?) -> Happening<T>
-
----A unit dies.
-died = event("died", EVENT_PLAYER_UNIT_DEATH, function()
-  local unit, killer = GetTriggerUnit(), GetKillingUnit()
-  return { unit = unit, killer = killer } :: Death, unit, killer
-end) :: OfUnit<Death>
-local deaths: Record = (died :: any)(RECORD)
-
--- Whoever waits for the death of a unit that is dead or removed would wait forever.
-function deaths.past(u: unit): Death?
-  return if alive(u) then nil else { unit = u, killer = nil }
-end
-function inner.removed(u: unit): ()
-  for _, l in ipairs { table.unpack(deaths.to[u] or {}) } do
-    if l.once and not l.gone then l.hear({ unit = u }) end
-  end
-end
-
--- A hit has three moments, so that what scripts do to it gives the same result in any order.
--- The game tells the last two with one event, so that `hurt` always comes after `wound`.
-
----A unit is about to be hurt, before armor: add to `plus` and multiply `times`.
-hit = event("hit") :: OfUnit<Hit>
----Armor has taken its part: a shield takes from `amount`.
-wound = event("wound") :: OfUnit<Wound>
----The unit has lost this much life.
-hurt = event("hurt") :: OfUnit<Wound>
-
-local moments: {any} = { hit, wound, hurt }
-local function begin(): ()
-  for _, moment in ipairs(moments) do moment(RECORD).start = nil end
-  local function hear(kind: playerunitevent, first: any, last: any): ()
-    inner.hear(kind, "a hit", function()
-      local was = GetEventDamage()
-      local h: Hit = {
-        target = BlzGetEventDamageTarget(), source = GetEventDamageSource(),
-        attack = BlzGetEventIsAttack(), amount = was, plus = 0, times = 1,
-      }
-      happen(first, h, h.target, h.source)
-      local now = (h.amount + h.plus) * h.times
-      if now ~= was then BlzSetEventDamage(now) end
-      if last then happen(last, h, h.target, h.source) end
-    end)
-  end
-  hear(EVENT_PLAYER_UNIT_DAMAGING, hit)
-  hear(EVENT_PLAYER_UNIT_DAMAGED, wound, hurt)
-end
-for _, moment in ipairs(moments) do moment(RECORD).start = begin end

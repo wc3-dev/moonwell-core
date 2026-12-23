@@ -1,10 +1,17 @@
 local me, foe = Player(0), Player(1)
 local loads = event("loads", function(t) TriggerRegisterGameEvent(t, EVENT_GAME_LOADED) end,
   function() return true end)
+local died = event("died", EVENT_PLAYER_UNIT_DEATH, function()
+  return GetKillingUnit() or true, GetTriggerUnit()
+end)
+local armor: Stat<unit, number> = {
+  name = "armor", base = 0, read = BlzGetUnitArmor, write = BlzSetUnitArmor,
+}
 
 scene("a saved game goes on where it was", function()
-  local hero, grunt = spawn("Hpal", me, at(0, 0)), spawn("ogru", foe, at(600, 0))
-  give(grunt, paused, true)
+  local hero = own(CreateUnit(me, FourCC("Hpal"), 0, 0, 270), RemoveUnit)
+  local grunt = own(CreateUnit(foe, FourCC("ogru"), 600, 0, 270), RemoveUnit)
+  PauseUnit(grunt, true)
   local plain = BlzGetUnitArmor(grunt)
 
   -- scripts that wait in every way
@@ -40,9 +47,9 @@ scene("a saved game goes on where it was", function()
       shared = mine
     end
   end)
-  each(function(): {unit} return if alive(grunt) then { grunt } else {} end):run("aura", function(u)
-    give(u, armor, 5)
-  end)
+  each(function(): {unit}
+    return if GetWidgetLife(grunt) > 0 then { grunt } else {}
+  end):run("aura", function(u) give(u, armor, 5) end)
   died(grunt):on(function() dead = true end)
   during(function() return dead end):run("mourns", function() chats += 1 end)
   local names: {[any]: string} = {}
@@ -72,8 +79,12 @@ scene("a saved game goes on where it was", function()
   check("one that races", raced > before.raced + 1, raced - before.raced)
   check("what they share is still shared", shared > before.shared + 7, shared - before.shared)
   check("changes stay", math.abs(BlzGetUnitArmor(grunt) - plain - 5) < 0.05, BlzGetUnitArmor(grunt))
-  local found = near(at(300, 0), 900)
-  check("units are still keys", #found == 2 and names[found[1]] ~= nil)
+  local found, all = own(CreateGroup(), DestroyGroup), {} :: {string}
+  GroupEnumUnitsInRange(found, 300, 0, 900, nil)
+  for i = 0, BlzGroupGetSize(found) - 1 do all[i + 1] = names[BlzGroupUnitAt(found, i)] or "?" end
+  table.sort(all)
+  local said = table.concat(all, " ")
+  check("units are still keys", said == "grunt hero", said)
   check("and so are players", names[GetOwningPlayer(hero)] == "me")
   KillUnit(grunt)
   wait(0.3)

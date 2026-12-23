@@ -6,6 +6,7 @@ namespace Mw;
 public sealed class Saves : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly List<(string Folder, string? Other)> _later = []; // folders not there yet
     private readonly HashSet<string> _other = [];
     private readonly Lock _lock = new();
     private Stopwatch? _first, _last;
@@ -15,28 +16,36 @@ public sealed class Saves : IDisposable
         Watch(Path.Combine(project.Folder, "code"), null);
         Watch(Path.Combine(project.Folder, "scenes"), null);
         if (project.OwnCore) Watch(project.Core, null);
+        Watch(project.Modules, null);
         Watch(Path.Combine(project.Folder, "files"), "files/");
         Watch(project.Map, Path.GetFileName(project.Map) + "/");
     }
 
+    private void Saw(string? other)
+    {
+        lock (_lock)
+        {
+            if (other != null) _other.Add(other);
+            _first ??= Stopwatch.StartNew();
+            _last = Stopwatch.StartNew();
+        }
+    }
+
     private void Watch(string folder, string? other)
     {
-        if (!Directory.Exists(folder)) return;
-        var watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = true };
-        void Saw(object sender, FileSystemEventArgs e)
+        if (!Directory.Exists(folder))
         {
-            lock (_lock)
-            {
-                if (other != null) _other.Add(other + e.Name?.Replace('\\', '/'));
-                _first ??= Stopwatch.StartNew();
-                _last = Stopwatch.StartNew();
-            }
+            _later.Add((folder, other));
+            return;
         }
 
-        watcher.Changed += Saw;
-        watcher.Created += Saw;
-        watcher.Deleted += Saw;
-        watcher.Renamed += Saw;
+        var watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = true };
+        void Seen(object sender, FileSystemEventArgs e) =>
+            Saw(other == null ? null : other + e.Name?.Replace('\\', '/'));
+        watcher.Changed += Seen;
+        watcher.Created += Seen;
+        watcher.Deleted += Seen;
+        watcher.Renamed += Seen;
         watcher.EnableRaisingEvents = true;
         _watchers.Add(watcher);
     }
@@ -47,6 +56,13 @@ public sealed class Saves : IDisposable
     /// </summary>
     public bool Next(out Stopwatch since, out string[] other)
     {
+        foreach (var late in _later.FindAll(l => Directory.Exists(l.Folder)))
+        {
+            _later.Remove(late);
+            Watch(late.Folder, late.Other);
+            Saw(late.Other);
+        }
+
         lock (_lock)
         {
             (since, other) = (_first!, []);

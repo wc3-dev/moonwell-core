@@ -10,12 +10,11 @@ namespace Mw.Tests;
 public sealed class BuildTests
 {
     private const string Bear = """
-        return unitType { id = "n000", from = "nbld", name = "Bear", hitPointsMaximumBase = 900 }
+        return object.unit { id = "n000", from = "nbld", name = "Bear", hitPointsMaximumBase = 900 }
         """;
 
     private const string Fire = """
-        return spell { id = "A000", name = "Fire", target = "point", ranks = 2, mana = { 10, 20 },
-          cast = function() end }
+        return object.ability { id = "A000", from = "ANfs", levels = 2, manaCost = { 10, 20 } }
         """;
 
     // Writes a map with these files, and gives those that are in it.
@@ -55,30 +54,37 @@ public sealed class BuildTests
         var (bear, fire) = (("code/bear.luau", Bear), ("code/fire.luau", Fire));
         var lua = Text(Write(Kind.Finished, bear, fire, scene)["war3map.lua"]);
         Assert.Contains("mw.files['code/bear.luau']", lua);
+        Assert.Contains("mw.finished = true", lua);
         Assert.DoesNotContain("scenes/a.luau", lua);
         Assert.DoesNotContain("tool/link.luau", lua);
-        Assert.DoesNotContain("Mn00", lua);
         var worked = Text(Write(Kind.Played, scene)["war3map.lua"]);
         Assert.Contains("mw.files['scenes/a.luau']", worked);
+        Assert.Contains("mw.finished = false", worked);
         Assert.Contains("tool/link.luau", worked);
-        Assert.Contains("Mn00", worked);
     }
 
-    // Two spells of one unit must not share an order, and two with different targets never.
-    [Theory]
-    [InlineData(3, 0)]
-    [InlineData(200, 55)]
-    public void EachSpellHasAnOrderOfItsOwnForAsLongAsThereAreAny(int count, int again)
+    // A map has the modules that its files require, those that these require, and no others.
+    [Fact]
+    public void AMapHasTheModulesThatItRequires()
     {
-        var spells = Enumerable.Range(0, count).Select(i => Fire.Replace("return ", "")
-            .Replace("A000", $"A{i:000}").Replace("point", i % 5 == 0 ? "none" : "point"));
-        var lua = Text(Write(Kind.Played, ("code/all.luau",
-            $"return {{ {string.Join(", ", spells)} }}"))["war3map.lua"]);
-        var orders = Regex.Matches(lua, @"(?m)^mw\.spells\[.*target = '(\w+)'.*order = '(\w+)'")
-            .Select(m => (Target: m.Groups[1].Value, Order: m.Groups[2].Value)).ToList();
-        Assert.Equal(count + 12, orders.Count);
-        Assert.Equal(again, orders.Count - orders.Distinct().Count());
-        Assert.Equal(orders.Select(o => o.Order).Distinct().Count(), orders.Distinct().Count());
+        string Lua(string code) =>
+            Text(Write(Kind.Finished, ("code/a.luau", code))["war3map.lua"]);
+        Assert.DoesNotContain("mw.files['@", Lua("return 5"));
+        var units = Lua("return require '@units'");
+        Assert.Contains("mw.files['@units/init.luau']", units);
+        Assert.Contains("mw.files['@world/init.luau']", units);
+        Assert.DoesNotContain("mw.files['@places", units);
+    }
+
+    // What a module gives a map is made as the files are loaded, with the code that the map has.
+    [Fact]
+    public void AModuleCanMakeObjectData()
+    {
+        const string Bolt = "{ id = 'A001', name = 'Bolt', target = 'unit', cast = print }";
+        var map = Write(
+            Kind.Finished, ("code/a.luau", $"return require('@world').spell {Bolt}"));
+        Assert.Contains("ANclA001", Text(map["war3map.w3a"]));
+        Assert.Contains("Bolt", Text(map["war3map.w3a"]));
     }
 
     [Fact]
@@ -95,13 +101,13 @@ public sealed class BuildTests
             .Concat(Encoding.Latin1.GetBytes("unam")).Concat(BitConverter.GetBytes(3))
             .Concat(Encoding.Latin1.GetBytes("Bear\0")).Concat(new byte[4]);
         Assert.Equal(bytes, map["war3map.w3u"]);
-        Assert.Contains("ANclA000", Text(map["war3map.w3a"]));
+        Assert.Contains("ANfsA000", Text(map["war3map.w3a"]));
     }
 
     [Theory]
-    [InlineData("return itemType { id = 'n000', from = 'ratc', name = 'Ring' }", "have the same id, n000")]
-    [InlineData("return itemType { id = 'n0', from = 'ratc' }", "\"n0\" is not a code of four letters and digits")]
-    [InlineData("return itemType { id = 'I000', from = 'ratc', level = 1.5 }", "level takes whole numbers, not 1.5")]
+    [InlineData("return object.item { id = 'n000', from = 'ratc', name = 'Ring' }", "have the same id, n000")]
+    [InlineData("return object.item { id = 'n0', from = 'ratc' }", "\"n0\" is not a code of four letters and digits")]
+    [InlineData("return object.item { id = 'I000', from = 'ratc', level = 1.5 }", "level takes whole numbers, not 1.5")]
     [InlineData("error('no') return 1", "code/other.luau:1: no")]
     public void AMistakeInObjectDataIsTold(string code, string told)
     {

@@ -14,16 +14,16 @@ public sealed partial class LimitTests
         .Sum(f => f.Text.Split('\n').Count(l => l.Trim() != "" && !Comment().IsMatch(l)));
 
     [Fact]
-    public void TheCoreHasAtMost750LinesOfCode() =>
-        Assert.InRange(Lines(Repository.Files("core", ".luau")), 1, 750);
+    public void TheCoreHasAtMost550LinesOfCode() =>
+        Assert.InRange(Lines(Repository.Files("core", ".luau")), 1, 550);
 
     [Fact]
-    public void TheToolHasAtMost4000LinesOfCode() =>
-        Assert.InRange(Lines(Repository.Files("tool", ".cs", ".luau", ".mjs")), 1, 4000);
+    public void TheToolHasAtMost3650LinesOfCode() =>
+        Assert.InRange(Lines(Repository.Files("tool", ".cs", ".luau", ".mjs")), 1, 3650);
 
     [Fact]
-    public void TheManualHasAtMost300Lines() =>
-        Assert.InRange(Manual.TrimEnd().Split('\n').Length, 1, 300);
+    public void TheManualHasAtMost250Lines() =>
+        Assert.InRange(Manual.TrimEnd().Split('\n').Length, 1, 250);
 
     [Fact]
     public void NoLineHasMoreThan100Letters()
@@ -45,9 +45,9 @@ public sealed partial class LimitTests
         .Where(n => n != "")];
 
     [Fact]
-    public void TheCoreHasAtMost45NamesAndAllAreInTheManual()
+    public void TheCoreHasAtMost21NamesAndAllAreInTheManual()
     {
-        Assert.InRange(Names.Count, 1, 45);
+        Assert.InRange(Names.Count, 1, 21);
         Assert.DoesNotContain(Names, n => !Regex.IsMatch(Manual, $@"`{n}\b|\b{n}\("));
     }
 

@@ -72,7 +72,13 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     [InlineData("wrong.txt")]
     public void MistakesAreToldAndRightCodeIsNotRefused(string list)
     {
-        const string Before = "local u = spawn(\"hfoo\", Player(0), at(0, 0))\n";
+        const string Before = "local World = require \"@world\" "
+            + "local alive, armor, at, died = World.alive, World.armor, World.at, World.died "
+            + "local distance, effect, hit = World.distance, World.effect, World.hit "
+            + "local hurt, near, paused, place = World.hurt, World.near, World.paused, World.of "
+            + "local spawn, speed = World.spawn, World.speed "
+            + "local spell, teach = World.spell, World.teach "
+            + "local u = spawn(\"hfoo\", Player(0), at(0, 0))\n";
         var pieces = new List<(string Code, string Told)>();
         foreach (var line in Repository.Text($"tests/{list}").TrimEnd().Split('\n'))
         {
@@ -95,25 +101,23 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     public void WhatCannotBeReadIsTold(string code, string told) =>
         Assert.Equal([$"code/a.luau:1: {told}"], _map.Problems(("code/a.luau", code)));
 
-    // Each piece is checked with what the text has said before it: a boss, a hero, a spell.
+    // Each piece is checked with what the text has said before it: a boss, a hero, a player.
     [Fact]
     public void TheCodeInTheManualAndTheReadmeHasNoProblems()
     {
-        const string Spell = "return spell { id = 'A', name = '', target = 'point', cast = print }";
         const string Before = """
-            local spot, player = at(0, 0), Player(0)
-            local boss, hero = spawn("ogru", player, spot), spawn("Hpal", player, spot)
-            local campfire, gg_rct_Camp = spot, Rect(0, 0, 9, 9)
-            local storm = require "storm"
+            local player, boss, hero = Player(0), GetTriggerUnit(), GetAttacker()
+            local FLAMES, BLOOD, wounded = "flames.mdl", "blood.mdl", { hero }
+            local armor: Stat<unit, number> = { name = "armor", base = 0 }
+            local died: Event<unit> = event("died")
             """;
         var texts = Repository.Text("manual.md") + Repository.Text("README.md");
         var pieces = Piece().Matches(texts).Select(m => m.Groups[1].Value);
-        Assert.InRange(pieces.Count(), 10, 30);
+        Assert.InRange(pieces.Count(), 8, 30);
         foreach (var piece in pieces)
         {
             var folder = piece.StartsWith("scene(") ? "scenes" : "code";
-            Assert.Empty(_map.Problems(
-                ("code/storm.luau", Spell), ($"{folder}/a.luau", $"{Before}\n{piece}")));
+            Assert.Empty(_map.Problems(($"{folder}/a.luau", $"{Before}\n{piece}")));
         }
     }
 
@@ -125,8 +129,8 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     {
         const string Script = "gg_rct_Camp = nil\ngg_unit_hfoo_0001 = nil\nfunction main() end";
         var map = Repository.Map(("map.w3x/war3map.lua", Script), ("code/main.luau", """
-            for _, u in near(gg_rct_Camp, 0) do print(distance(u, gg_unit_hfoo_0001)) end
-            print(near(gg_rct_Campp, 0), GetUnitName(gg_rct_Camp))
+            print(GetRectCenterX(gg_rct_Camp), GetUnitName(gg_unit_hfoo_0001))
+            print(GetRectCenterX(gg_rct_Campp), GetUnitName(gg_rct_Camp))
             """));
         using var sources = new Sources(map, Repository.Names);
         sources.Look();
@@ -141,12 +145,45 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     [Fact]
     public void ObjectDataBelongsInAFileOfItsOwn()
     {
-        const string Code = "local a = unitType { id = 'h000', from = 'hfoo' } print(a)";
+        const string Code = "local a = object.unit { id = 'h000', from = 'hfoo' } print(a)";
         Assert.Empty(_map.Problems(("code/a.luau", Code)));
         var told = _map.Problems(("code/main.luau", Code), ("scenes/a.luau", Code));
         Assert.Equal(2, told.Count);
-        Assert.All(told, t => Assert.Contains("unitType belongs in another file of code/", t));
+        Assert.All(told, t => Assert.Contains("object data belongs in another file of code/", t));
+        Assert.Empty(_map.Problems(("code/main.luau", "print(object.open('h000'))")));
         _map.Problems(("code/main.luau", "print(1)"));
+    }
+
+    [Theory]
+    [InlineData("local W = require '@world' print(W.near(CreateUnit(Player(0), 1, 0, 0, 0), 9))", "CreateUnit is @world's: use World.spawn")]
+    [InlineData("local W = require '@world' W.died()", "W.died() does nothing by itself: call :on(body), :wait() or :ends() on it")]
+    [InlineData("local W = require '@world' print(W.neer)", "there is no field neer: did you mean near?")]
+    [InlineData("print(require '@places/helper'.helped)", "there is no field helped: did you mean helps?")]
+    [InlineData("print(require '@nothing')", "there is no module @nothing in ")]
+    [InlineData("print(require '@wrold')", "there is no module @wrold: did you mean @world?")]
+    [InlineData("print(require '@World')", "there is no module @World: did you mean @world?")]
+    [InlineData("print(require '@world/more')", "there is no world/more.luau in the modules")]
+    public void AModuleIsUsedByItsName(string code, string told)
+    {
+        const string Right = "print(require '@world'.at(1, 2), CreateItem(1, 0, 0))";
+        Assert.Empty(_map.Problems(("code/a.luau", Right)));
+        Assert.Empty(_map.Problems(("code/a.luau", "print(CreateUnit(Player(0), 1, 0, 0, 0))")));
+        var one = Assert.Single(_map.Problems(("code/a.luau", code)));
+        Assert.StartsWith("code/a.luau:1: " + told, one);
+    }
+
+    [Fact]
+    public void TwoModulesThatTakeOverTheSameAreRefused()
+    {
+        var map = Repository.Map(("code/main.luau", "print(require '@other', require '@world')"));
+        using var sources = new Sources(map, Repository.Names);
+        sources.Look();
+        var told = Assert.Single(sources.Problems());
+        Assert.Contains("both take over CreateUnit: a map can have one of them", told);
+        File.WriteAllText(Path.Combine(map.Folder, "code/main.luau"), "print(require '@world')");
+        sources.Look();
+        Assert.Empty(sources.Problems());
+        Directory.Delete(map.Folder, true);
     }
 
     [Fact]
@@ -176,7 +213,7 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
         }
 
         Assert.Empty(After("return { x = 5 }"));
-        Assert.StartsWith("code/b.luau:1: ", Assert.Single(After("return { x = at }")));
+        Assert.StartsWith("code/b.luau:1: ", Assert.Single(After("return { x = now }")));
         Assert.Empty(After("return { x = 6 }"));
         Assert.Equal(["code/c.luau:1: there is no code/a.luau"], After(null));
         Assert.Empty(After("return { x = 7 }"));

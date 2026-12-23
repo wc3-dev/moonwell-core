@@ -3,6 +3,10 @@
 A small core for Warcraft III maps, and a tool, `mw`, that plays your changes while the game runs.
 A map is written in Luau, which is Lua with types, for Warcraft III: Reforged 3.0.1.
 
+The core is how code lives in the game: how it starts, waits, hears what happens, changes things
+together with other code, and takes everything back when it ends. The things in the game, such as
+units, spells and panels, come from [modules](#modules) or from the game's own functions.
+
 ## Start
 
 ```
@@ -33,13 +37,14 @@ open game, or opens a hidden one for itself. One game is open at a time: other m
 |---|---|
 | `map.w3x/` | The map as the World Editor saves it, as a folder and with Lua as its script |
 | `code/` | The map's code. `code/main.luau` plays when the map starts |
+| `modules/` | The modules that the code uses, a folder for each |
 | `scenes/` | Small situations that are played to see that things work |
 | `files/` | Models, icons and sounds, under the path that they get in the map |
 | `mw.json` | The map's name, and the version of the core that it is made for |
 
-`require "spells/storm"` gives what `code/spells/storm.luau` returns. All files in `code/` are
-loaded before `main.luau` plays, also one that nothing requires. `main.luau` is itself a script: it
-can wait, and what it makes stays.
+`require "spells/storm"` gives what `code/spells/storm.luau` returns. First all files in `code/` are
+loaded, also one that nothing requires. Then the map plays: the scripts that they started begin, and
+then `main.luau`, which is a script itself. It can wait, and what it makes stays.
 
 ## Scripts
 
@@ -48,21 +53,18 @@ plain functions that run, wait and end.
 
 ```lua
 run("fire", function()
-  effect("Abilities\\Spells\\Human\\FlameStrike\\FlameStrike1.mdl", spot)
-  each(function() return near(spot, 200) end):run("burning", function(who)
-    multiply(who, speed, 0.7)
-    while true do
-      UnitDamageTarget(boss, who, 15, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_FIRE, nil)
-      wait(0.5)
-    end
-  end)
-  wait(5)
+  own(AddSpecialEffectTarget(FLAMES, boss, "chest"), DestroyEffect)
+  give(boss, armor, 5)
+  while GetWidgetLife(boss) > 100 do
+    wait(0.5)
+    SetWidgetLife(boss, GetWidgetLife(boss) - 15)
+  end
 end)
 ```
 
-**What a script makes or changes belongs to it and is gone when it ends**: units, effects, changed
-numbers, what it listens to, and the scripts it started. After five seconds the fire is out, nobody
-burns and nobody is slow, and no line had to say so.
+**What a script makes or changes belongs to it and is gone when it ends**: what it owns, numbers
+that it gave, what it listens to, and the scripts it started. Here the flames and the armor go with
+the fire, however that ends, and no line had to say so.
 
 A script ends when its function returns, when an error stops it, or with the script that started it.
 The first of these surprises people: a script that starts others and returns at once ends them too.
@@ -89,146 +91,88 @@ one body runs that and waits for it: a wave, a round. It gives 0 if errors ended
 
 ## Things that happen
 
-`died(boss)` is something that can happen. Three things can be done with it, and with all others:
+`event` makes something that can happen from anything the game can tell. Its function gives what
+happened, then to whom and by whom if that matters. If it gives `nil`, nothing has happened.
 
 ```lua
-died(boss):on(function(d) print(d.killer) end) -- each time, for as long as the script lasts
-local d = died(boss):wait()                    -- waits for it, and gives what happened
-died(boss):ends()                              -- the running script ends when it happens
-```
-
-| Name | It happens when | What it gives |
-|---|---|---|
-| `died(unit?, by?)` | a unit dies | `unit`, `killer` |
-| `hit(unit?, by?)` | a unit is about to be hurt | `target source attack amount plus times` |
-| `wound(unit?, by?)` | armor has taken its part of `amount` | `target source attack amount` |
-| `hurt(unit?, by?)` | the unit has lost `amount` life | the same, only to read |
-
-The first argument says to whom, the second by whom: `hit(nil, hero)` is every hit the hero makes,
-`died()` every death. For `wait` and `ends`, a unit that is dead or removed already has died.
-`attack` is true for an attack and false for what a spell or your code does.
-
-A hit is changed in its moments: in `hit` add to `plus` and multiply `times`, in `wound` take from
-`amount`. So a critical strike, a shield and a drain of life do the same whichever came first:
-
-```lua
-hit(nil, hero):on(function(h) h.times *= 2 end)
-wound(hero):on(function(w) w.amount = math.max(0, w.amount - 30) end)
-hurt(nil, hero):on(function(w) SetWidgetLife(hero, GetWidgetLife(hero) + w.amount * 0.2) end)
-```
-
-`event` makes one of your own from anything the game can tell. Its function gives what happened,
-which `on` and `wait` pass on, then to whom and by whom if that matters. `nil` does not count:
-
-```lua
-local swing = event("swing", EVENT_PLAYER_UNIT_ATTACKED, function()
-  return GetAttacker(), GetTriggerUnit(), GetAttacker()
+local died = event("died", EVENT_PLAYER_UNIT_DEATH, function()
+  local who, by = GetTriggerUnit(), GetKillingUnit()
+  return who, who, by
 end)
 local chat = event("chat", function(t) TriggerRegisterPlayerChatEvent(t, Player(0), "", false) end,
   function() return GetEventPlayerChatString(), GetTriggerPlayer() end)
 ```
 
+Three things can be done with it:
+
+```lua
+died():on(function(who) print(GetUnitName(who)) end) -- each time, as long as the script lasts
+local who = died(nil, hero):wait()                   -- waits for it, and gives what happened
+died(boss):ends()                                    -- the running script ends when it happens
+```
+
+The first argument says to whom, the second by whom: `died(boss)` is his death, `died(nil, hero)`
+that of anyone the hero kills, and `died()` every one. Each time that `on` hears it, its function
+plays as a script of its own.
+
 One that only your map knows of has no function: `local solved = event("solved") :: Event<string>`.
 `happen(solved, "the third door", player)` tells it: what, then to whom and by whom if that matters.
 
+What has happened already is waited for in vain. So a fourth argument can say if it has: a function
+that takes to whom, and gives what happened or `nil`. Then `wait` and `ends` don't wait.
+
 ## Numbers that change
 
-```lua
-give(boss, armor, 5)                  -- adds, for as long as the running script lasts
-multiply(boss, speed, 1.4)            -- multiplies, after all that is added
-local rage = give(boss, damage, 0)    -- gives a function that changes it meanwhile
-rage(20)
-if get(boss, armor) > 10 then print("tough") end -- what it is now, with all changes
-```
-
-Any number of scripts can change one number, and end in any order. What the game changes itself,
-such as armor by a new level, stays. A `detach`ed script that waits for ever changes it for good.
-
-The core has the seven that most code fights over: `armor`, `damage` (without its dice), `speed`,
-`attackSpeed` (1 is usual, 1.5 half as fast again), and three that are on while any script gives
-`true`: `paused`, `invulnerable` and `hidden`.
-
-A number of your own is a small table, and can belong to anything. With `write` it is one that the
-game keeps, and with `read` one that the game changes by itself too. Write it in one file and
-`require` it: two with the same name are refused.
+Any number of scripts can change one number, and end in any order. The number is a small table, and
+can belong to a unit, a player or anything else:
 
 ```lua
 local income: Stat<player, number> = { name = "income", base = 10 }
-local mana: Stat<unit, number> = { name = "mana", base = 0, read = BlzGetUnitMaxMana,
-  write = function(u, value) BlzSetUnitMaxMana(u, math.floor(value)) end }
+
+give(player, income, 5)                 -- adds, for as long as the running script lasts
+multiply(player, income, 1.5)           -- multiplies, after all that is added
+local bonus = give(player, income, 0)   -- gives a function that changes it meanwhile
+bonus(20)
+print(get(player, income))              -- what it is now, with all changes
 ```
 
-## Places
-
-| Name | |
-|---|---|
-| `at(x, y)` | A point, which is just `{ x = x, y = y }` |
-| `place(where)` | The point where something is: the middle of a region |
-| `distance(where, where)` | How far apart two are: to a region it is the way to its edge |
-| `near(where, radius, which?)` | A list of the living units there, or of some, by `which(unit)` |
-| `alive(unit)` | Whether it lives. False for one that is removed |
-| `spawn(type, player, where, facing?)` | Makes a unit that is there as long as the script |
-| `effect(model, where, attach?)` | Shows a model at a place, or on a unit: `"weapon"` |
-
-Each `where` is a point, a unit, an item, or a region: one from `Rect(-200, -200, 200, 200)`, or one
-that you drew in the World Editor. If you called it `Camp` there, it is `gg_rct_Camp` here:
+One whose `base` is `true` or `false` is on while any script gives it `true`. With `write` it is a
+number that the game keeps, and with `read` one that the game changes by itself too: what it adds,
+such as armor by a new level, stays. Write it in one file and `require` it: two that write under the
+same name are refused.
 
 ```lua
-each(function() return near(gg_rct_Camp, 0) end):run("in the camp", function(who)
-  atEnd(function() print(GetUnitName(who), "has left") end)
-end)
+local armor: Stat<unit, number> = {
+  name = "armor", base = 0, read = BlzGetUnitArmor, write = BlzSetUnitArmor,
+}
+local halted: Stat<unit, boolean> = { name = "halted", base = false, write = BlzPauseUnitEx }
 ```
 
-`spawn` takes one of your types, or a code such as `"hfoo"`. All else is the game's own functions,
-as `IssuePointOrder(boss, "attack", 0, 0)`. They know a type by a number: `FourCC("hfoo")`.
+The game drops some of this without a word, as when a unit turns into another type. `refresh(unit)`
+writes all that scripts give it again, and wakes who waits for what has happened to it meanwhile.
 
 ## Object data
 
-A `unitType`, `itemType` or `spell` is one value: numbers, texts and code. It is not in `main.luau`:
+What the World Editor's Object Editor holds can be written in the code, in a file of `code/` that is
+not `main.luau`: the map has it before it plays.
 
 ```lua
-return unitType {
+return object.unit {
   id = "o000", from = "ogru", name = "Iron Warden",
   hitPointsMaximumBase = 1200, defenseBase = 3, scalingValue = 1.6,
-  lives = function(boss)
-    waitUntil(function() return GetWidgetLife(boss) < BlzGetUnitMaxHP(boss) / 2 end)
-    multiply(boss, speed, 1.4)
-  end,
 }
 ```
 
 `id` is a code of your own and `from` the one it is a copy of: Ctrl+D shows codes in the World
 Editor. Any field there can be set, by its name: `tool/data/fields.txt` lists them. One with levels
-takes a value for all of them, or a list. So it is with `abilityType`, `buffType`, `upgradeType`,
-`destructableType` and `doodadType`.
+takes a value for all of them, or a list. So it is with `object.item`, `object.ability`,
+`object.buff`, `object.upgrade`, `object.destructable` and `object.doodad`. The game's functions
+know a type by a number: `CreateUnit(player, FourCC(warden.id), 0, 0, 270)`.
 
-`lives` plays for each unit of the type, also one placed in the World Editor, and again when a hero
-comes back. It ends when the unit dies or turns into another type, not when it returns. So plays
-`carried = function(unit, item)` of an `itemType`, while a unit has the item. An image plays none.
-
-A `spell` is an ability with code for what it does:
-
-```lua
-return spell {
-  id = "A100", name = "Firestorm", icon = "BTNFire", hotkey = "D", button = { 2, 1 },
-  target = "point", ranks = 3, range = { 700, 800, 900 }, area = 250, mana = 50, cooldown = 6,
-  tip = "Burns whoever stands there.",
-  cast = function(c)
-    effect("Abilities\\Spells\\Human\\FlameStrike\\FlameStrike1.mdl", c.point)
-    wait(0.5)
-    for _, foe in near(c.point, 250) do KillUnit(foe) end
-  end,
-}
-```
-
-It needs `id`, `name`, `target` (`"none"`, `"point"` or `"unit"`) and `cast`, a script that also
-ends with the caster's death: what is to outlast it, start with `detach`. It gets `caster`, `point`
-and `rank`, and `target` if the spell is one on a unit. Other fields go into `fields = {}`.
-
-`teach(hero, storm, rank?)` gives a unit the spell, an `abilityType`, or one of the game's by its
-code, for as long as the script lasts. The game knows a spell by its order: `IssuePointOrder(hero,
-storm.order, 400, 0)` has it cast. An item casts it with `abilities = storm.id`. A new or changed
-spell can be used at once. Units, items and models need the game opened again: `mw play` says so.
+A change needs the game opened again: `mw play` says so. Code that sees to a change by itself lists
+the fields that it can't change: `object.ability(data, { "hotkeyNormal" })`. `object.open(id)` gives
+what the open map holds, which may be older than the code. `finished` tells if this is the map that
+`mw build` wrote.
 
 ## One player
 
@@ -238,27 +182,7 @@ spell can be used at once. Units, items and models need the game opened again: `
 | `ask(player, see)` | Waits for the text that `see()` gives there, and gives it to everyone |
 
 Both run on that computer alone, so they can look at the game, not change it. `ask` gives `nil` if
-nobody is there. A text that follows a hero's life, for one player:
-
-```lua
-local screen = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
-local life = BlzGetFrameByName("life", 0) or BlzCreateFrameByType("TEXT", "life", screen, "", 0)
-BlzFrameSetAbsPoint(life, FRAMEPOINT_TOPLEFT, 0.05, 0.5)
-own(life, function() BlzFrameSetVisible(life, false) end)
-while true do
-  only(player, function()
-    BlzFrameSetText(life, "Life " .. GetWidgetLife(hero))
-    BlzFrameSetVisible(life, true)
-  end)
-  wait(0.1)
-end
-```
-
-Every computer must make a frame, and `only` says what each sees of it. To destroy one can crash the
-game, and so can two with one tooltip: hide it, and find it by its name, as this does after a save.
-A saved game that is loaded has lost its frames.
-
-## Several players
+nobody is there.
 
 In a game over the network every computer plays the whole map, and all must come to the same state,
 or players are thrown out. The core refuses what usually causes it:
@@ -270,31 +194,51 @@ or players are thrown out. The core refuses what usually causes it:
 `mw twin` finds much of what is left. It plays the map as player 1, and as player 2 with other
 graphics and other things in memory, and compares all units and items twice a second.
 
+## Modules
+
+A module brings one kind of thing into your map: units, spells, panels. It is a folder with an
+`init.luau` that returns what the module offers, written like your own code: with the core's words
+and the game's. So it can be read, changed, replaced or left out.
+
+Put the folder into `modules/`, or name another place in `mw.json`: `"modules": "../modules"`. Then
+any file can have it, by its name after an `@`:
+
+```lua
+local Places, Units = require "@places", require "@units"
+
+local guard = Units.spawn("hfoo", Player(0), Places.at(0, 0))
+Units.died(guard):wait()
+```
+
+A capital keeps `Units` apart from a list called `units`. `@units/heroes` is the file `heroes.luau`
+beside its `init.luau`. The map gets the modules that its files require, and those that these do.
+
+A module can take over functions of the game, so that no code works against it. A line of its
+`instead.txt` says what to use and for which: `Units.spawn: CreateUnit CreateUnitAtLoc`. A map with
+the module is told so when it calls them. Two modules that take over the same are refused.
+
 ## Scenes
 
 ```lua
-scene("firestorm burns whoever stands there", function()
-  local hero, foe = spawn("Hpal", Player(0), at(0, 0)), spawn("hfoo", Player(1), at(400, 0))
-  teach(hero, storm)
-  IssuePointOrder(hero, storm.order, 400, 0)
-  wait(2)
-  check("the foe is dead", not alive(foe))
+scene("who falls is heard of", function()
+  local u = own(CreateUnit(Player(0), FourCC("hfoo"), 0, 0, 270), RemoveUnit)
+  local heard = false
+  died(u):on(function() heard = true end)
+  KillUnit(u)
+  wait(0.1)
+  check("at once", heard)
 end)
 ```
 
 Each scene plays in a map that has just started, without `main.luau`, and can `require` the others.
-`check(what, holds, saw?)` says what must hold, and tells what it saw if it doesn't. Orders take
-time: a Paladin casts half a second after his. An error fails a scene that does not take it with
-`errors()`.
+`check(what, holds, saw?)` says what must hold, and tells what it saw if it doesn't. An error fails
+a scene that does not take it with `errors()`.
 
 ## Good to know
 
-- Timers, triggers, `CreateUnit` and the like are refused, and you are told what to use instead.
-- The game's table of damage counts: `ATTACK_TYPE_MAGIC` does double to a footman and half to a
-  hero. `ATTACK_TYPE_CHAOS` with `DAMAGE_TYPE_UNIVERSAL` takes just the life that you say.
+- Timers, triggers and coroutines are refused, and you are told what to use instead.
 - The checker tells what it is sure of. That is more where a type is written: `function(who: unit)`.
 - Numbers have 32 bits. A whole number from a sum with fractions shows as `5.0`: use `math.floor`.
 - An error ends its script and what that made. The others go on. A loop that never waits is stopped.
   A game that is saved and loaded goes on where it was, scripts too.
 - Each save of a file starts the map over. Work on minute twenty with a scene that sets it up.
-- A `spell` can't cast itself (autocast). Copy one of the game's that does, by `abilityType`.

@@ -20,7 +20,7 @@ public sealed class Project
                 $"{Folder} is not a map's folder: it has no mw.json. `mw new <name>` makes one");
         }
 
-        var (name, core, map) = (Path.GetFileName(Folder), "", "map.w3x");
+        var (name, core, map, modules) = (Path.GetFileName(Folder), "", "map.w3x", "modules");
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(file));
@@ -30,7 +30,9 @@ public sealed class Project
                 if (entry.Name == "name") name = value;
                 else if (entry.Name == "core") core = value;
                 else if (entry.Name == "map") map = value;
-                else throw new Problem($"mw.json: there is no \"{entry.Name}\": name, core or map");
+                else if (entry.Name == "modules") modules = value;
+                else throw new Problem($"mw.json: there is no \"{entry.Name}\": "
+                    + "name, core, map or modules");
             }
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException)
@@ -42,6 +44,7 @@ public sealed class Project
         Core = OwnCore ? Path.GetFullPath(Path.Combine(Folder, core))
             : Path.Combine(AppContext.BaseDirectory, "core");
         Map = Path.GetFullPath(Path.Combine(Folder, map));
+        Modules = Path.GetFullPath(Path.Combine(Folder, modules));
         if (!OwnCore && core != Version)
         {
             throw new Problem($"this map is made for core {core}, and this is {Version}. "
@@ -68,6 +71,9 @@ public sealed class Project
 
     public bool OwnCore { get; }
 
+    /// <summary>The folder with a folder for each module that <c>require</c> can name.</summary>
+    public string Modules { get; }
+
     /// <summary>What the World Editor wrote as the map's script.</summary>
     public string Script => Text(Path.Combine(Map, "war3map.lua"));
 
@@ -87,6 +93,10 @@ public sealed class Project
         using var reader = new StreamReader(new MemoryStream(Bytes(path)));
         return reader.ReadToEnd().Replace("\r", "");
     }
+
+    /// <summary>The names of the folders in a folder.</summary>
+    public static string[] Folders(string folder) => !Directory.Exists(folder) ? []
+        : [.. Directory.GetDirectories(folder).Select(f => Path.GetFileName(f))];
 
     /// <summary>The files below a folder, with the path that they have in a map.</summary>
     public static IEnumerable<(string Name, string Path)> Files(string folder, string kind = "*") =>
