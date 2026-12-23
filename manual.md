@@ -283,8 +283,8 @@ end)
 ```
 
 Each scene plays in a map that has just started, without `main.luau`. `check(what, holds, saw?)`
-says what must hold, and tells what it saw if it doesn't. An error in any script fails the scene,
-unless the scene takes it with `errors()`, which gives those so far.
+says what must hold, and tells what it saw if it doesn't. Orders take time: a Paladin casts half a
+second after `cast`. An error fails the scene, unless it takes it with `errors()`, a list of them.
 
 ## Good to know
 

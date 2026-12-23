@@ -110,8 +110,8 @@ function mw.play(id: number): ()
   end)
 end
 
--- A value as text that tells a reader what it is.
-local function show(value: any, deep: number): string
+---A value as text that tells a reader what it is.
+function mw.show(value: any, deep: number): string
   local kind = type(value)
   if kind == "string" then return if deep == 0 then value else ("%q"):format(value) end
   if kind == "userdata" then
@@ -127,8 +127,8 @@ local function show(value: any, deep: number): string
   for key, held in next, value do
     count += 1
     if count > 40 then break end
-    local name = if type(key) == "number" then "" else show(key, 0) .. " = "
-    parts[count] = name .. show(held, deep + 1)
+    local name = if type(key) == "number" then "" else mw.show(key, 0) .. " = "
+    parts[count] = name .. mw.show(held, deep + 1)
   end
   return "{ " .. table.concat(parts, ", ") .. " }"
 end
@@ -141,7 +141,7 @@ function mw.run(id: number, lua: string): ()
     local answer = "stopped"
     map.core.atEnd(function() if answer ~= "" then mw.tell(`={id} {answer}`) end end)
     local list: any = table.pack(act())
-    for i = 1, list.n do list[i] = show(list[i], 0) end
+    for i = 1, list.n do list[i] = mw.show(list[i], 0) end
     answer = ""
     mw.tell(`={id} OK {table.concat(list, "\t")}`)
   end, map.inner.world, true)

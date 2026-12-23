@@ -21,7 +21,7 @@ function mw.ready(map: any): ()
     if not now then return end
     now.checks += 1
     if holds then return end
-    now.wrong[#now.wrong + 1] = if saw == nil then what else `{what}, but saw {saw}`
+    now.wrong[#now.wrong + 1] = if saw == nil then what else `{what}, but saw {mw.show(saw, 0)}`
   end)
   rawset(map.names, "errors", function()
     local all = {}
