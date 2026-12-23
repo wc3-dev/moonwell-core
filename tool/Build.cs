@@ -38,12 +38,12 @@ public sealed class Build(Project project, Sources sources, Names names)
         var files = Objects.Write(project.Map, things.ToList(), names);
         foreach (var (name, path) in Project.Files(project.Map))
         {
-            files.TryAdd(name, File.ReadAllBytes(path));
+            files.TryAdd(name, Project.Bytes(path));
         }
 
         foreach (var (name, path) in Project.Files(Path.Combine(project.Folder, "files")))
         {
-            files[name] = File.ReadAllBytes(path);
+            files[name] = Project.Bytes(path);
         }
 
         var own = Table(spells, finished);

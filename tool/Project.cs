@@ -69,7 +69,24 @@ public sealed class Project
     public bool OwnCore { get; }
 
     /// <summary>What the World Editor wrote as the map's script.</summary>
-    public string Script => File.ReadAllText(Path.Combine(Map, "war3map.lua")).Replace("\r", "");
+    public string Script => Text(Path.Combine(Map, "war3map.lua"));
+
+    /// <summary>Reads a file, and lets an editor save it meanwhile.</summary>
+    public static byte[] Bytes(string path)
+    {
+        const FileShare All = FileShare.ReadWrite | FileShare.Delete;
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, All);
+        var bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+        return bytes;
+    }
+
+    /// <summary>Reads a text in the same way.</summary>
+    public static string Text(string path)
+    {
+        using var reader = new StreamReader(new MemoryStream(Bytes(path)));
+        return reader.ReadToEnd().Replace("\r", "");
+    }
 
     /// <summary>The files below a folder, with the path that they have in a map.</summary>
     public static IEnumerable<(string Name, string Path)> Files(string folder, string kind = "*") =>

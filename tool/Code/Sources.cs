@@ -53,23 +53,30 @@ public sealed class Sources(Project project, Names names) : IDisposable
             .Concat(In(Path.Combine(project.Folder, "scenes"), "scenes/", "scenes:", true));
     }
 
-    // An editor may hold a file for a moment after it has saved it.
+    // While an editor saves a file, it is locked or empty for a moment.
     private static string? Text(string path)
     {
         for (var tries = 0; tries < 100; tries++)
         {
             try
             {
-                return File.ReadAllText(path).Replace("\r", "");
+                var text = Project.Text(path);
+                if (text != "" || tries == 10 || !New(File.GetLastWriteTimeUtc(path))) return text;
             }
             catch (IOException)
             {
-                Thread.Sleep(10);
+                // it is tried again
             }
+
+            Thread.Sleep(10);
         }
 
         return null; // it is gone again
     }
+
+    // whether a file was written so lately that it can change again without another time
+    private static bool New(DateTime written) =>
+        DateTime.UtcNow - written < TimeSpan.FromSeconds(1);
 
     /// <summary>Reads what is new or has changed. Says whether anything has.</summary>
     public bool Look()
@@ -84,8 +91,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
             if (text == null) continue;
             gone.Remove(found.File);
             source ??= found;
-            // one that was just written can change again without another time
-            source.Time = DateTime.UtcNow - time < TimeSpan.FromSeconds(1) ? default : time;
+            source.Time = New(time) ? default : time;
             if (known && source.Text == text) continue;
             _all[source.File] = source;
             (source.Text, source.Wrong, changed) = (text, null, true);

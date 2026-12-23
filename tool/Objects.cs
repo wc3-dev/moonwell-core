@@ -101,7 +101,7 @@ public static class Objects
         {
             var (name, ranks) = Kinds[kind.Key];
             var path = Path.Combine(map, name);
-            var file = new ObjectFile(File.Exists(path) ? File.ReadAllBytes(path) : null, ranks);
+            var file = new ObjectFile(File.Exists(path) ? Project.Bytes(path) : null, ranks);
             foreach (var thing in kind)
             {
                 foreach (var code in new[] { thing.Id, thing.From })
