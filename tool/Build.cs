@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Mw.Code;
 using War3Net.IO.Mpq;
 
@@ -19,9 +20,20 @@ public sealed class Build(Project project, Sources sources, Names names)
     /// <summary>The unit types and the like of the map that was last written.</summary>
     public List<Thing> Things { get; private set; } = [];
 
-    /// <summary>Finds the object data that the code defines now.</summary>
-    public List<Thing> Find(bool finished = false) =>
-        Objects.Find($"local {Table(finished, true)}{Load("loops", "boot", "objects")}", names);
+    /// <summary>
+    /// Finds the object data that the code defines now. What the World Editor's script makes is
+    /// there too, as things that are nothing.
+    /// </summary>
+    public List<Thing> Find(bool finished = false)
+    {
+        var theirs = Regex.Matches(project.Script, @"(?m)^(gg_\w+)\s*=").Select(m => m.Groups[1])
+            .Select(n => $"{n} = nothing\n");
+        return Objects.Find($"{string.Concat(theirs)}local {Table(finished, true)}"
+            + Load("loops", "boot", "objects"), names);
+    }
+
+    /// <summary>Throws what would keep the map from being written.</summary>
+    public void Try() => Objects.Write(project.Map, Find(), names);
 
     /// <summary>Writes the finished map, or one that is joined to the tool.</summary>
     public void Write(string file, Kind kind)
@@ -79,11 +91,14 @@ public sealed class Build(Project project, Sources sources, Names names)
         {
             var stays = file.StartsWith("core/") || file.StartsWith("code/")
                 || file.StartsWith('@') || file is "tool/loops.luau" or "tool/boot.luau";
-            if (stays || all) text.Append($"mw.files['{file}'] = {Quote(lua)}\n");
+            if (stays || all) text.Append($"mw.files['{Name(file)}'] = {Quote(lua)}\n");
         }
 
         return text.ToString();
     }
+
+    /// <summary>A file's name between Lua's single quotes.</summary>
+    public static string Name(string file) => file.Replace("'", "\\'");
 
     /// <summary>A text as Lua writes it, with its lines as they are.</summary>
     public static string Quote(string text)

@@ -26,7 +26,8 @@ public sealed class Project
             using var json = JsonDocument.Parse(File.ReadAllText(file));
             foreach (var entry in json.RootElement.EnumerateObject())
             {
-                var value = entry.Value.GetString()!;
+                var value = entry.Value.GetString()
+                    ?? throw new JsonException($"\"{entry.Name}\" is null");
                 if (entry.Name == "name") name = value;
                 else if (entry.Name == "core") core = value;
                 else if (entry.Name == "map") map = value;

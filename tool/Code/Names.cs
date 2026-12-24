@@ -6,19 +6,15 @@ namespace Mw.Code;
 /// <summary>A field of the World Editor's: <c>hitPointsMaximumBase</c> is <c>uhpm</c>.</summary>
 public sealed record Field(string Kind, string Id, string Type, bool Levels, int Data, string Name)
 {
-    public string Luau
+    /// <summary>What one value of it is in Luau.</summary>
+    public string One => Type switch
     {
-        get
-        {
-            var one = Type switch
-            {
-                "int" or "real" or "unreal" => "number",
-                "bool" => "boolean",
-                _ => "string",
-            };
-            return Levels ? $"({one} | {{{one}}})?" : one + "?";
-        }
-    }
+        "int" or "real" or "unreal" => "number",
+        "bool" => "boolean",
+        _ => "string",
+    };
+
+    public string Luau => Levels ? $"({One} | {{{One}}})?" : One + "?";
 }
 
 /// <summary>
@@ -27,7 +23,7 @@ public sealed record Field(string Kind, string Id, string Type, bool Levels, int
 /// </summary>
 public sealed class Names
 {
-    private readonly string _natives, _types;
+    private readonly string _types;
     private readonly HashSet<string> _blizzard;
 
     public Names(string folder)
@@ -35,7 +31,7 @@ public sealed class Names
         string Data(string name) =>
             File.ReadAllText(Path.Combine(folder, "data", name)).Replace("\r", "");
         string[] Lines(string name) => Data(name).TrimEnd('\n').Split('\n');
-        _natives = Data("natives.d.luau") + Data("lua.d.luau"); // Luau's own math is not Lua's
+        Natives = Data("natives.d.luau") + Data("lua.d.luau"); // Luau's own math is not Lua's
         Lists = Lines("natives.txt").Select(l => l.Split(' ', 2))
             .ToDictionary(l => l[0], l => l[1]);
         _blizzard = [.. Lists["blizzard"].Split(' ')];
@@ -61,15 +57,13 @@ public sealed class Names
     public Dictionary<string, Dictionary<string, Field>> Fields { get; }
 
     /// <summary>The types of the game's own functions.</summary>
-    public string Natives => _natives;
-
-    private static string FieldsOf(IEnumerable<Field> fields) =>
-        string.Join(", ", fields.Select(f => $"{f.Name}: {f.Luau}")) + ", [string]: never";
+    public string Natives { get; }
 
     private static string Type(string kind, IEnumerable<Field> fields)
     {
         var name = char.ToUpperInvariant(kind[0]) + kind[1..];
-        var all = FieldsOf(fields);
+        var each = fields.Select(f => $"{f.Name}: {f.Luau}").Append("[string]: never");
+        var all = string.Join(", ", each);
         // the checker can't tell which fields the value has that is made of such data
         return $"export type {name}Data = {{ id: string, from: string, {all} }}\n"
             + $"export type {name}Fields = {{ {all} }}\n"
@@ -78,7 +72,7 @@ public sealed class Names
 
     /// <summary>What the core's own files can use.</summary>
     public Definition ForCore(IEnumerable<string> declares) =>
-        new("core", $"{_natives}{_types}{Bare}{string.Join('\n', declares)}\n");
+        new("core", $"{Natives}{_types}{Bare}{string.Join('\n', declares)}\n");
 
     private const string Open = $"declare {Luau.Nil}: any\ndeclare {Luau.False}: any\n";
 
@@ -89,14 +83,14 @@ public sealed class Names
     /// <summary>What a map can use, with what the World Editor's script calls its things.</summary>
     public Definition ForMap(IEnumerable<string> declares, string worldEditor)
     {
-        var text = new StringBuilder(_natives).Append(_types).Append(Open);
-        var theirs = Regex.Matches(worldEditor, @"(?m)^gg_([a-z]+)_\w+(?=\s*=)");
+        var text = new StringBuilder(Natives).Append(_types).Append(Open);
+        var theirs = Regex.Matches(worldEditor, @"(?m)^(?:gg_([a-z]+)|udg)_\w+(?=\s*=)");
         foreach (var name in theirs.DistinctBy(m => m.Value))
         {
             var type = name.Groups[1].Value switch
             {
                 "rct" => "rect", "unit" => "unit", "item" => "item", "dest" => "destructable",
-                "snd" => "sound", "cam" => "camerasetup", _ => null,
+                "snd" => "sound", "cam" => "camerasetup", "" => "any", _ => null,
             };
             if (type != null) text.Append($"declare {name.Value}: {type}\n");
         }

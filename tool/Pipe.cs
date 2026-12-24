@@ -63,9 +63,9 @@ public static class Pipe
                     request.Done.Wait();
                     pipe.WaitForPipeDrain();
                 }
-                catch (IOException)
+                catch (Exception)
                 {
-                    // whoever asked has gone
+                    Thread.Sleep(10); // whoever asked has gone, or was none of the tool's
                 }
             }
         }) { IsBackground = true }.Start();

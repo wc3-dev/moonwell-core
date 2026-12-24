@@ -17,18 +17,15 @@ public sealed class Twin
     /// <summary>Where the two games part, or null.</summary>
     public string? Differs { get; private set; }
 
-    /// <summary>Takes a line of the map's. Says no if it is not about this.</summary>
-    public bool Hears(string line)
+    /// <summary>Takes a line that the tool's part in the map has written.</summary>
+    public void Hears(string line)
     {
         if (line.StartsWith("answer ")) Answers.Add(line[7..].Replace('\u0001', '\n'));
-        else if (!line.StartsWith("state ")) return false;
-        else if (!Second) _first.Add(line[6..].Split(';'));
-        else if (Differs == null && Looks < _first.Count)
+        else if (line.StartsWith("state ") && !Second) _first.Add(line[6..].Split(';'));
+        else if (line.StartsWith("state ") && Differs == null && Looks < _first.Count)
         {
             Compare(_first[Looks++], line[6..].Split(';'));
         }
-
-        return true;
     }
 
     private void Compare(string[] one, string[] two)

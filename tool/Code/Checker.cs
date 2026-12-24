@@ -47,6 +47,9 @@ public sealed class Checker : IDisposable
         }
     }
 
+    /// <summary>Whether it is gone, whatever ended it.</summary>
+    public bool Ended => _node.HasExited;
+
     /// <summary>
     /// Takes names, and files that are new or gone, and checks some files. It answers one question
     /// after the other.
@@ -74,8 +77,7 @@ public sealed class Checker : IDisposable
 
     public void Dispose()
     {
-        _node.StandardInput.Close();
-        if (!_node.WaitForExit(2000)) _node.Kill();
+        _node.Kill();
         _node.Dispose();
     }
 }

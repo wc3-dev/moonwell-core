@@ -16,7 +16,8 @@ public sealed class Sources(Project project, Names names) : IDisposable
         public string Text = "";
         public LuaFile? Read;
         public Problem? Wrong; // it can't be read
-        public List<(int Line, string Text)> Told = []; // what else is wrong with it
+        public List<Found> Found = []; // by the checker
+        public List<(int Line, string? Text)> Told = []; // what else is wrong with it
     }
 
     // what the tool gives to scenes, beside the core's names
@@ -38,6 +39,10 @@ public sealed class Sources(Project project, Names names) : IDisposable
     private List<Source> _users = []; // those files
     private Words? _words;
     private string _defined = "";
+
+    // The fields and types that the map's files write. What is told of one rests on those of all.
+    private HashSet<string> _fields = [], _types = [];
+    private string _judged = "";
 
     /// <summary>Every file as Lua, by its name: <c>code/main.luau</c>.</summary>
     public IEnumerable<(string File, string Lua)> Lua =>
@@ -75,7 +80,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
 
             var list = Path.Combine(folder, "instead.txt");
             if (!File.Exists(list)) continue;
-            foreach (var (taken, use) in Names.Taken(Project.Text(list)))
+            foreach (var (taken, use) in Names.Taken(Text(list) ?? ""))
             {
                 if (_taken.TryAdd(taken, (name, use))) continue;
                 _clash = $"{_taken[taken].Module} and {name} both take over {taken}: "
@@ -98,7 +103,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
                 var text = Project.Text(path);
                 if (text != "" || tries == 10 || !New(File.GetLastWriteTimeUtc(path))) return text;
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // it is tried again
             }
@@ -113,11 +118,13 @@ public sealed class Sources(Project project, Names names) : IDisposable
     private static bool New(DateTime written) =>
         DateTime.UtcNow - written < TimeSpan.FromSeconds(1);
 
-    /// <summary>Reads what is new or has changed. Says whether anything has.</summary>
+    /// <summary>
+    /// Reads what is new or has changed. Says whether anything has that the open map has not got.
+    /// </summary>
     public bool Look()
     {
         _unseen = [.. _all.Keys];
-        var changed = false;
+        var taken = string.Join(' ', _taken);
         foreach (var found in Found())
         {
             var time = File.GetLastWriteTimeUtc(found.Path);
@@ -129,14 +136,14 @@ public sealed class Sources(Project project, Names names) : IDisposable
             source.Time = New(time) ? default : time;
             if (known && source.Text == text) continue;
             _all[source.File] = source;
-            (source.Text, source.Wrong, changed) = (text, null, true);
+            (source.Text, source.Wrong) = (text, null);
             try
             {
                 source.Read = Luau.Read(source.File, text, source.File == "code/main.luau");
             }
-            catch (Problem problem)
+            catch (Exception e)
             {
-                source.Wrong = problem;
+                source.Wrong = e as Problem ?? new CodeError(source.File, 1, $"can't be read: {e}");
             }
 
             _waiting.Add(source.File);
@@ -151,7 +158,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
             _unchecked.Add(file);
         }
 
-        return changed || _unseen.Count > 0;
+        return _waiting.Count > 0 || taken != string.Join(' ', _taken);
     }
 
     /// <summary>
@@ -179,15 +186,12 @@ public sealed class Sources(Project project, Names names) : IDisposable
     {
         var wrong = _all.Values.Where(s => s.Wrong != null).Select(s => s.Wrong!.Message).ToList();
         if (wrong.Count > 0) return wrong; // the types of a file that can't be read say nothing
-        if (!_all.ContainsKey("code/main.luau"))
-        {
-            return ["there is no code/main.luau, which plays when the map starts"];
-        }
-
-        if (_clash != null) return [_clash];
+        var main = _all.ContainsKey("code/main.luau") ? null
+            : "there is no code/main.luau, which plays when the map starts";
+        if ((main ?? _clash) is { } told) return [told];
         Finish();
         Check();
-        if (_late!.Wait(milliseconds)) Finish();
+        if (Task.WaitAny([_late!], milliseconds) == 0) Finish();
         return [.. _all.Values.SelectMany(Told)];
     }
 
@@ -204,28 +208,39 @@ public sealed class Sources(Project project, Names names) : IDisposable
 
     private void Finish()
     {
-        if (_late != null) Keep(_users, _late);
-        _late = null;
+        var late = _late;
+        _late = null; // also if it has failed
+        if (late != null) Keep(_users, late);
     }
 
-    // Notes what is wrong with these files, by the names they use and by the checker.
+    // Notes what is wrong with these files, by the names they use and by the checker. Or with all,
+    // if they are to be judged in another way than before.
     private void Keep(List<Source> files, Task<List<Found>> answer)
     {
-        var all = answer.GetAwaiter().GetResult().ToLookup(f => f.Module);
-        foreach (var source in files)
-        {
-            source.Told.Clear();
-            foreach (var use in source.Map ? source.Read!.Globals : [])
-            {
-                if (Told(source, use) is { } text) source.Told.Add((use.Line, text));
-            }
+        var found = answer.GetAwaiter().GetResult().ToLookup(f => f.Module);
+        files.ForEach(s => s.Found = [.. found[s.Module]]);
+        var all = _all.Values.Where(s => s.Read != null).ToList();
+        _fields = [.. all.Where(s => s.Map).SelectMany(s => s.Read!.Fields)];
+        _types = [.. all.Where(s => s.Map).SelectMany(s => s.Read!.Declares)
+            .Select(d => Regex.Match(d, @"^(?:export )?type (\w+)").Groups[1].Value)];
+        var judged = $"{string.Join(' ', _fields.Concat(_types))} {string.Join(' ', _taken)}";
+        if (_judged != judged) files = all;
+        _judged = judged;
+        files.ForEach(s => s.Told = Judge(s));
+    }
 
-            if (source.Map) source.Told.AddRange(Lone(source));
-
-            var lines = source.Told.Select(t => t.Line).ToHashSet();
-            source.Told.AddRange(Say(source, all[source.Module])
-                .Where(t => !lines.Contains(t.Line) || !t.Text.StartsWith("there is no ")));
-        }
+    private List<(int Line, string? Text)> Judge(Source source)
+    {
+        var read = source.Read!;
+        var told = read.Globals.Select(u => (u.Line, Text: Told(source, u)))
+            .Concat(read.Lone.Select(l => (l.Line, Text: Lone(source, l.Called))))
+            .Where(t => source.Map && t.Text != null).ToList();
+        var lines = source.Text.Split('\n');
+        var known = told.Select(t => t.Line).ToHashSet();
+        return [.. told, .. source.Found.Select(f => (f.Line, Text: _words!.Say(
+                f, read, lines.ElementAtOrDefault(f.Line - 1) ?? "", _types, _fields)))
+            .Where(t => t.Text?.StartsWith("there is no ") == false
+                || (t.Text != null && !known.Contains(t.Line)))];
     }
 
     /// <summary>Reads and checks code that is in no file: a value, or a few lines.</summary>
@@ -234,7 +249,7 @@ public sealed class Sources(Project project, Names names) : IDisposable
         var source = new Source("do", "", "do", true);
         try
         {
-            source.Text = $"return select(1, {code})"; // so that an error in it has a line
+            source.Text = $"return select(1, {code}\n)"; // so that an error in it has a line
             source.Read = Luau.Read("do", source.Text, true);
         }
         catch (CodeError)
@@ -243,15 +258,14 @@ public sealed class Sources(Project project, Names names) : IDisposable
             source.Read = Luau.Read("do", code, true);
         }
 
-        var told = source.Read.Globals.Select(use => Told(source, use)).OfType<string>()
-            .Concat(Lone(source).Select(l => l.Text)).ToList();
-        if (_checker != null && told.Count == 0)
+        if (_checker != null)
         {
             var found = _checker.Check(["do"], [new Module("do", source.Read.Shown, "map")]);
-            told.AddRange(Say(source, found.GetAwaiter().GetResult()).Select(t => t.Text));
+            source.Found = found.GetAwaiter().GetResult();
+            _fields.UnionWith(source.Read.Fields);
         }
 
-        return (source.Read.Lua, told);
+        return (source.Read.Lua, [.. Judge(source).Select(t => t.Text!).Distinct()]);
     }
 
     private string? Told(Source source, Use use)
@@ -269,9 +283,10 @@ public sealed class Sources(Project project, Names names) : IDisposable
             return scene ? null : $"{use.Name} is only for the files in scenes/";
         }
 
-        var late = use.Name == "object" && (scene || source.File == "code/main.luau");
-        var makes = late && Regex.IsMatch(
-            source.Text.Split('\n')[use.Line - 1], @"\bobject\b(?!\.open\b)");
+        int Uses(string name) =>
+            source.Read!.Globals.Count(g => g.Line == use.Line && g.Name == name);
+        var makes = use.Name == "object" && (scene || source.File == "code/main.luau")
+            && Uses("object") > Uses("object.open");
         return !makes ? null
             : "object data belongs in another file of code/: a map has its data before it plays";
     }
@@ -279,18 +294,18 @@ public sealed class Sources(Project project, Names names) : IDisposable
     // What to say of a call whose result is lost although it does nothing by itself.
     private string? Lone(Source source, string called)
     {
-        var whole = source.Read!.Bound.GetValueOrDefault(called.Split('.')[0]) is { } to
-            ? to + called[called.Split('.')[0].Length..] : called;
-        var (module, name) = whole.LastIndexOf('.') is var dot and > 0
-            ? (whole[..dot], whole[(dot + 1)..]) : (source.Module, whole);
-        var from = _all.Values.FirstOrDefault(s => s.Module == module) ?? source;
+        var first = called.Split('.')[0];
+        var whole = source.Read!.Bound.TryGetValue(first, out var to)
+            ? to + called[first.Length..] : called;
+        var dot = whole.LastIndexOf('.');
+        var module = to != null && dot > 0 ? whole[..dot] : null; // else a table of the file's own
+        var from = to == null && dot < 0 ? source
+            : _all.Values.FirstOrDefault(s => s.Module == module);
         var call = called is "each" or "during" ? ":run(name, body)"
-            : from.Read?.Events.Contains(name) == true ? ":on(body), :wait() or :ends()" : null;
+            : from?.Read?.Events.Contains(whole[(dot + 1)..]) == true
+                ? ":on(body), :wait() or :ends()" : null;
         return call == null ? null : $"{called}() does nothing by itself: call {call} on it";
     }
-
-    private IEnumerable<(int Line, string Text)> Lone(Source source) => source.Read!.Lone
-        .Select(l => (l.Line, Text: Lone(source, l.Called)!)).Where(l => l.Text != null);
 
     // Asks for the files that have changed, and then for those that use them.
     private void Check()
@@ -298,14 +313,13 @@ public sealed class Sources(Project project, Names names) : IDisposable
         var declares = _all.Values
             .Where(s => s.File.StartsWith("core/") && s.File != "core/start.luau")
             .SelectMany(s => s.Read!.Declares).ToList();
-        var define = new List<Definition>();
-        if (_defined != string.Join('\n', declares))
+        var (define, map) = (new List<Definition>(),
+            names.ForMap(declares.Concat(Scenes), project.Script));
+        if (_defined != map.Text || _checker!.Ended)
         {
             _checker?.Dispose(); // it can't forget a name
             _checker = new Checker(AppContext.BaseDirectory);
-            _defined = string.Join('\n', declares);
             _unchecked.UnionWith(_all.Keys);
-            var map = names.ForMap(declares.Concat(Scenes), project.Script);
             _words = new Words(map.Text, project.Modules);
             define.Add(map);
             if (project.OwnCore) define.Add(names.ForCore(declares));
@@ -314,10 +328,11 @@ public sealed class Sources(Project project, Names names) : IDisposable
         var ours = _all.Values.Where(s => s.Map || project.OwnCore).ToList();
         var changed = ours.Where(s => _unchecked.Contains(s.File)).ToList();
         var gone = _gone.Except(ours.Select(s => s.Module)).ToList();
+        var set = changed.Select(s => new Module(s.Module, s.Read!.Shown, s.Map ? "map" : "core"));
+        Keep(changed, _checker.Check(changed.Select(s => s.Module), set, gone, define));
+        _defined = map.Text; // not before it has answered: else it is all asked again
         _unchecked.Clear();
         _gone.Clear();
-        var set = changed.Select(s => new Module(s.Module, s.Read!.Shown, s.Map ? "map" : "core"));
-        Keep(changed, _checker!.Check(changed.Select(s => s.Module), set, gone, define));
 
         var about = changed.Select(s => s.Module).Concat(gone).ToHashSet();
         _users = [];
@@ -329,22 +344,6 @@ public sealed class Sources(Project project, Names names) : IDisposable
         }
 
         _late = _checker.Check(_users.Select(s => s.Module));
-    }
-
-    // Puts what the checker has found in a file into words, those that are to be told.
-    private IEnumerable<(int Line, string Text)> Say(Source source, IEnumerable<Found> found)
-    {
-        var map = _all.Values.Where(s => s.Map && s.Read != null).Append(source).ToList();
-        var fields = map.SelectMany(s => s.Read!.Fields).ToHashSet();
-        var types = map.SelectMany(s => s.Read!.Declares)
-            .Select(d => Regex.Match(d, @"^(?:export )?type (\w+)").Groups[1].Value).ToHashSet();
-        var lines = source.Text.Split('\n');
-        foreach (var f in found)
-        {
-            var line = lines.ElementAtOrDefault(f.Line - 1) ?? "";
-            var text = _words!.Say(f, source.Read!, line, types, fields);
-            if (text != null) yield return (f.Line, text);
-        }
     }
 
     public void Dispose() => _checker?.Dispose();

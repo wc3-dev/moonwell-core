@@ -8,23 +8,17 @@ namespace Mw.Game;
 /// Talks with the open map through numbered files: the map looks for the next one of the tool's, in
 /// which the only thing the game lets a file do is to set a text, and writes files of its own.
 /// </summary>
-public sealed partial class Link
+public sealed partial class Link(string folder)
 {
-    private readonly string _folder = Path.Combine(Paths.Documents, "CustomMapData", "mw");
     private readonly List<string> _kept = [];
     private int _asked, _heard = 1;
     private (int From, int To) _lost;
 
-    public Link()
-    {
-        Directory.CreateDirectory(_folder);
-        Clean();
-    }
-
     /// <summary>Removes the files of a game that has closed.</summary>
     public void Clean()
     {
-        var ours = Directory.GetFiles(_folder).Where(f => Ours().IsMatch(Path.GetFileName(f)));
+        Directory.CreateDirectory(folder);
+        var ours = Directory.GetFiles(folder).Where(f => Ours().IsMatch(Path.GetFileName(f)));
         foreach (var file in ours) File.Delete(file);
     }
 
@@ -42,14 +36,14 @@ public sealed partial class Link
     /// <summary>Whether the loaded game was saved before a question, and won't answer it.</summary>
     public bool Lost(int id) => id >= _lost.From && id < _lost.To;
 
-    /// <summary>Plays Lua in the map: <c>$ID</c> in it is this question's number.</summary>
+    /// <summary>Plays Lua in the map: <c>ID</c> in it is this question's number.</summary>
     public int Ask(string lua)
     {
         var id = ++_asked;
-        var text = $"{id}|local mw = ... {lua.Replace("$ID", id.ToString())}";
+        var text = $"{id}|local mw, ID = ... {lua}";
         text = text.Replace("\\", "\\\\").Replace("\"", "\\\"");
         text = text.Replace("\r", "").Replace("\n", "\\n");
-        var file = Path.Combine(_folder, $"in-{id}");
+        var file = Path.Combine(folder, $"in-{id}");
         File.WriteAllText(file + ".new", $"""
             function PreloadFiles takes nothing returns nothing
 
@@ -70,7 +64,7 @@ public sealed partial class Link
     public bool Opened()
     {
         _kept.AddRange(Hear());
-        return _kept.Remove("open");
+        return _kept.Remove("\u0001open");
     }
 
     /// <summary>The lines that the map has said since the last look.</summary>
@@ -95,7 +89,7 @@ public sealed partial class Link
     // What the map has written, once. It lies in pieces between `call Preload( "")` and `//" )`.
     private string? Read(string name)
     {
-        var path = Path.Combine(_folder, name + ".txt");
+        var path = Path.Combine(folder, name + ".txt");
         if (!File.Exists(path)) return null;
         string file;
         try
@@ -119,7 +113,8 @@ public sealed partial class Link
         }
 
         text.Replace("\\\\", "\\");
-        var whole = Regex.Replace(text.ToString(), "~(.)", m => m.Value == "~n" ? "\n" : "~");
+        var whole = Regex.Replace(text.ToString(), "~(.)",
+            m => m.Value switch { "~n" => "\n", "~m" => "\u0001", _ => "~" });
         return Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(whole));
     }
 }

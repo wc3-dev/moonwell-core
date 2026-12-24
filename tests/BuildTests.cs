@@ -28,7 +28,7 @@ public sealed class BuildTests
         {
             sources.Look();
             Assert.Empty(sources.Problems());
-            var file = Path.Combine(project.Folder, "map.w3x");
+            var file = Path.Combine(project.Folder, "written.w3x");
             new Build(project, sources, Repository.Names).Write(file, kind);
             using var map = MpqArchive.Open(file);
             return new[] { "war3map.lua", "war3map.w3u", "war3map.w3a", "war3map.w3i" }
@@ -128,6 +128,22 @@ public sealed class BuildTests
         Assert.Equal(4, lua.Run("return saves", "saves")[0]);
     }
 
+    // `mw play` looks at this before it closes the open game.
+    [Fact]
+    public void TwoUnitsWithOneIdAreToldBeforeAnythingIsWritten()
+    {
+        var map = Repository.Map(
+            ("code/main.luau", ""), ("code/a.luau", Bear), ("code/b.luau", Bear));
+        using var sources = new Sources(map, Repository.Names);
+        sources.Look();
+        var build = new Build(map, sources, Repository.Names);
+        Assert.Contains("n000", Assert.Throws<Problem>(build.Try).Message);
+        File.Delete(Path.Combine(map.Folder, "code/b.luau"));
+        sources.Look();
+        build.Try();
+        Directory.Delete(map.Folder, true);
+    }
+
     // What a module gives a map is made as the files are loaded, with the code that the map has.
     [Fact]
     public void AModuleCanMakeObjectData()
@@ -137,6 +153,24 @@ public sealed class BuildTests
             Kind.Finished, ("code/a.luau", $"return require('@world').spell {Bolt}"));
         Assert.Contains("ANclA001", Text(map["war3map.w3a"]));
         Assert.Contains("Bolt", Text(map["war3map.w3a"]));
+    }
+
+    // The map's files are loaded without the game to find the object data: they may do all that a
+    // file does as it is loaded in the game.
+    [Fact]
+    public void AFileMayDoAnythingAsItIsLoaded()
+    {
+        const string Rules = """
+            print("rules are loaded", math.random(3), math.random(1, 6), GetRandomInt(1, 2))
+            local camps = { [gg_rct_Camp] = "the camp" }
+            own(gg_rct_Camp, RemoveRect)
+            run("short", function() run("ends with it", function() wait(1) end) end)
+            return camps
+            """;
+        var map = Write(Kind.Finished, ("code/rules.luau", Rules), ("code/it's.luau", Bear),
+            ("code/uses.luau", "return require \"it's\""),
+            ("map.w3x/war3map.lua", "gg_rct_Camp = nil\nfunction main() end"));
+        Assert.Contains("nbldn000", Text(map["war3map.w3u"]));
     }
 
     [Fact]
@@ -161,6 +195,11 @@ public sealed class BuildTests
     [InlineData("return object.item { id = 'n0', from = 'ratc' }", "\"n0\" is not a code of four letters and digits")]
     [InlineData("return object.item { id = 'I000', from = 'ratc', level = 1.5 }", "level takes whole numbers, not 1.5")]
     [InlineData("error('no') return 1", "code/other.luau:1: no")]
+    [InlineData("local d: any = { from = 'ratc' } return object.item(d)", "object.item needs data with an id, a text (in code/other.luau)")]
+    [InlineData("local d: any = { id = 'I000', from = 'ratc', 5 } return object.item(d)", "there is no field 1")]
+    [InlineData("local d: any = { id = 'I000', from = 'ratc', name = 5 } return object.item(d)", "\"I000\": name takes a string, not 5")]
+    [InlineData("local d: any = { id = 'I000', from = 'ratc', level = '9' } return object.item(d)", "level takes a number, not 9")]
+    [InlineData("return '\\400'", "code/other.luau:1: ")]
     public void AMistakeInObjectDataIsTold(string code, string told)
     {
         var problem = Assert.Throws<Problem>(() =>

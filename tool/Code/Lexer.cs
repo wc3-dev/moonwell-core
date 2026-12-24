@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Mw.Code;
 
@@ -20,7 +21,7 @@ public readonly record struct Token(Kind Kind, string Text, string Before, int A
 /// it, `a {b} c`, becomes the tokens of <c>("a " .. tostring(b) .. " c")</c>, and a number that Lua
 /// can't read is written as one it can.
 /// </summary>
-public static class Lexer
+public static partial class Lexer
 {
     private static readonly HashSet<string> Keywords =
     [
@@ -33,6 +34,12 @@ public static class Lexer
         "...", "//=", "..=", "==", "~=", "<=", ">=", "//", "::", "..", "->", "+=", "-=", "*=",
         "/=", "%=", "^=",
     ];
+
+    // Letters of a text, or what a backslash begins. Before others than these, Lua takes none.
+    [GeneratedRegex("""
+        \G(?:([^\\"'`{\n]+|[^\\]|\\(?:u\{\w*\}|z\s*|[abfnrtvx\d\\"'\n]))|\\(.?))
+        """, RegexOptions.Singleline | RegexOptions.IgnorePatternWhitespace)]
+    private static partial Regex Letters();
 
     public static List<Token> Read(string file, string text)
     {
@@ -73,33 +80,36 @@ public static class Lexer
             return end + close.Length;
         }
 
+        // a text from here to one of these letters, as the game's Lua takes it
+        string Until(string ends)
+        {
+            var read = new StringBuilder("\"");
+            while (at < text.Length && text[at] != '\n' && !ends.Contains(text[at]))
+            {
+                var some = Letters().Match(text, at);
+                read.Append(some.Value == "\"" ? "\\\"" : some.Result("$1$2"));
+                at += some.Length;
+            }
+
+            var ended = Char(at++) is not ('\0' or '\n');
+            if (!ended) throw new CodeError(file, line, "a text that never ends");
+            return read.Append('"').ToString();
+        }
+
         // the part of a `text` from here to a value or its end
         void Part(bool first)
         {
             var from = at;
-            var part = new StringBuilder("\"");
-            while (at < text.Length && text[at] is not ('`' or '{' or '\n'))
-            {
-                var escaped = text[at] == '\\' && at + 1 < text.Length;
-                if (escaped) at++;
-                if (escaped ? text[at] is not ('`' or '{') : text[at] == '"') part.Append('\\');
-                part.Append(text[at++]);
-            }
-
-            if (at >= text.Length || text[at] == '\n')
-            {
-                throw new CodeError(file, line, "a text that never ends");
-            }
-
-            part.Append('"');
+            var part = Until("`{");
             if (!first)
             {
                 Add(Kind.Sign, ")", from);
                 Add(Kind.Sign, "..", from);
             }
 
-            Add(Kind.Text, part.ToString(), from);
-            if (text[at++] == '{')
+            Add(Kind.Text, part, from);
+            line += part.Count(c => c == '\n');
+            if (text[at - 1] == '{')
             {
                 Add(Kind.Sign, "..", from);
                 Add(Kind.Name, "tostring", from);
@@ -137,6 +147,8 @@ public static class Lexer
             {
                 while (InName(Char(at))) at++;
                 var word = text[from..at];
+                var lua = word == "goto"; // no name there, and nothing here
+                if (lua) throw new CodeError(file, line, "goto is a word of Lua: use another");
                 Add(Keywords.Contains(word) ? Kind.Keyword : Kind.Name, word, from);
             }
             else if (char.IsAsciiDigit(c) || (c == '.' && char.IsAsciiDigit(Char(at + 1))))
@@ -150,21 +162,17 @@ public static class Lexer
 
                 var number = text[from..at].Replace("_", "");
                 var binary = number is ['0', 'b' or 'B', ..];
+                if (Regex.IsMatch(number, "^0[bB](?![01]{1,63}$)"))
+                {
+                    throw new CodeError(file, line, $"{number} is not a number");
+                }
+
                 Add(Kind.Number, binary ? $"{Convert.ToInt64(number[2..], 2)}" : number, from);
             }
             else if (c is '"' or '\'')
             {
-                for (at++; at < text.Length && text[at] != c && text[at] != '\n'; at++)
-                {
-                    if (text[at] == '\\') at++;
-                }
-
-                if (at >= text.Length || text[at++] != c)
-                {
-                    throw new CodeError(file, line, "a text that never ends");
-                }
-
-                Add(Kind.Text, text[from..at], from);
+                at++;
+                Add(Kind.Text, Until(c.ToString()), from);
                 line += text.AsSpan(from, at - from).Count('\n');
             }
             else if (c == '[' && LongEnd(at) is var end and >= 0)

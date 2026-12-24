@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Mw.Code;
 using Xunit;
@@ -127,19 +129,28 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     [Fact]
     public void WhatIsDrawnInTheWorldEditorHasItsNameThere()
     {
-        const string Script = "gg_rct_Camp = nil\ngg_unit_hfoo_0001 = nil\nfunction main() end";
+        const string Script = "gg_rct_Camp = nil\ngg_unit_hfoo_0001 = nil\nudg_Score = 0\n"
+            + "function main() end";
         var map = Repository.Map(("map.w3x/war3map.lua", Script), ("code/main.luau", """
             print(GetRectCenterX(gg_rct_Camp), GetUnitName(gg_unit_hfoo_0001))
             print(GetRectCenterX(gg_rct_Campp), GetUnitName(gg_rct_Camp))
             """));
         using var sources = new Sources(map, Repository.Names);
         sources.Look();
-        var told = sources.Problems();
-        Directory.Delete(map.Folder, true);
         Assert.Equal([
             "code/main.luau:2: there is no gg_rct_Campp: did you mean gg_rct_Camp?",
             "code/main.luau:2: Expected this to be 'unit?', but got 'rect'",
-        ], told);
+        ], sources.Problems());
+        // one that is drawn while the session is open
+        var (code, script) = (Path.Combine(map.Folder, "code/main.luau"),
+            Path.Combine(map.Folder, "map.w3x/war3map.lua"));
+        File.WriteAllText(code, "print(GetRectCenterX(gg_rct_Arena), udg_Score + 1)");
+        sources.Look();
+        Assert.StartsWith("code/main.luau:1: there is no gg_rct_Arena", sources.Problems()[0]);
+        File.WriteAllText(script, "gg_rct_Arena = nil\n" + Script);
+        Assert.True(sources.Look());
+        Assert.Empty(sources.Problems());
+        Directory.Delete(map.Folder, true);
     }
 
     [Fact]
@@ -220,6 +231,53 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
         Directory.Delete(map.Folder, true);
     }
 
+    // What is told of a file can change with another one that it does not even require.
+    [Fact]
+    public void ASessionThatStaysOpenTellsWhatANewOneDoes()
+    {
+        var map = Repository.Map(
+            ("code/main.luau", "print(1)"), ("code/b.luau", "return 1"),
+            ("code/a.luau", "local t = setmetatable({}, { x = 1 }) "
+                + "print(t.near, CreateUnit(Player(0), 1, 0, 0, 0))"));
+        using var open = new Sources(map, Repository.Names);
+        void Same(string? text, int count)
+        {
+            var file = Path.Combine(map.Folder, "code/b.luau");
+            if (text == null) File.Delete(file);
+            else File.WriteAllText(file, text);
+            open.Look();
+            using var fresh = new Sources(map, Repository.Names);
+            fresh.Look();
+            var told = open.Problems();
+            Assert.Equal(fresh.Problems(), told);
+            Assert.Equal(count, told.Count);
+        }
+
+        Same("return 1", 1);
+        Same("return { near = 1 }", 0);
+        Same("return require '@world'", 1);
+        Same(null, 1);
+        Directory.Delete(map.Folder, true);
+    }
+
+    [Fact]
+    public void ACheckerThatHasEndedIsStartedAgain()
+    {
+        static T Of<T>(object from, string field) => (T)from.GetType()
+            .GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
+        var map = Repository.Map(("code/main.luau", "print(1)"));
+        using var sources = new Sources(map, Repository.Names);
+        sources.Look();
+        Assert.Empty(sources.Problems());
+        var node = Of<Process>(Of<Checker>(sources, "_checker"), "_node");
+        node.Kill();
+        node.WaitForExit();
+        File.WriteAllText(Path.Combine(map.Folder, "code/main.luau"), "print(x)");
+        sources.Look();
+        Assert.Equal(["code/main.luau:1: there is no x"], sources.Problems());
+        Directory.Delete(map.Folder, true);
+    }
+
     [Fact]
     public void TwoSavesInOneMomentAreBothSeen()
     {
@@ -253,6 +311,21 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
         Assert.Equal(["code/a.luau"], After("code/a.luau", false));
         Assert.Equal(["code/a.luau", "code/b.luau"], After("code/b.luau", true));
         Directory.Delete(map.Folder, true);
+    }
+
+    // What `mw do` is given: a value or a few lines.
+    [Theory]
+    [InlineData("1 -- one", "")]
+    [InlineData("1, 'a'", "")]
+    [InlineData("local x = 1\nreturn x -- one", "")]
+    [InlineData("print(1) -- one", "")]
+    [InlineData("nowhere", "there is no nowhere")]
+    public void CodeForTheOpenGameIsRead(string code, string told)
+    {
+        var (lua, problems) = _map.Sources.Try(code);
+        Assert.Equal(told, string.Join('|', problems));
+        using var state = new MirrorImaged.Lua.LuaState();
+        if (told == "") state.Run(lua, "do");
     }
 
     [Fact]

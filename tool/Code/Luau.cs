@@ -67,9 +67,9 @@ public readonly record struct Use(string Name, int Line, bool Written);
 /// </summary>
 public sealed class Luau
 {
-    // Module: the file's own code. Value: made here for an `if` that is a value. Typed: what it
-    // gives is written. Returned: a return of it was read.
-    private sealed class Function { public bool Module, Value, Typed, Returned; }
+    // Module: the file's own code. More: it takes `...`. Typed: what it gives is written.
+    // Returned: a return of it was read.
+    private sealed class Function { public bool Module, More, Typed, Returned; }
 
     private sealed class Local(Function owner, int declared)
     {
@@ -100,11 +100,13 @@ public sealed class Luau
     private readonly HashSet<string> _fields = [];
     private readonly HashSet<(int, int)> _guessed = [], _typed = [];
     private readonly StringBuilder _out = new(), _shown;
+    private readonly Function _whole;
     private Scope _scope;
     private readonly bool _bare;
     private readonly Stack<(int Label, bool Used)> _loops = new();
     private bool _head; // in the condition of an `if` or the list of a `for`
     private int _at, _labels;
+    private int _call; // the token that the values begin with that the last call takes
     private (int From, int To) _cast; // the tokens of the last type after `::`
 
     private Luau(
@@ -114,7 +116,8 @@ public sealed class Luau
         (_file, _source, _tokens, _boxes, _wide) = (file, source, tokens, boxes, wide);
         _shown = new StringBuilder(source);
         _bare = file.StartsWith("core/") || file.StartsWith("tool/"); // these know what they do
-        _scope = new Scope(null, new Function { Module = !script });
+        _whole = new Function { Module = !script, More = true };
+        _scope = new Scope(null, _whole);
     }
 
     /// <summary>
@@ -124,17 +127,21 @@ public sealed class Luau
     public static LuaFile Read(string file, string source, bool script = false)
     {
         var tokens = Lexer.Read(file, source);
-        var wide = new HashSet<int>();
-        var first = new Luau(file, source, tokens, script, [], wide);
-        first.All();
-        var boxes = first._locals
+        var (boxes, wide) = (new HashSet<int>(), new HashSet<int>());
+        Luau Once()
+        {
+            var read = new Luau(file, source, tokens, script, boxes, wide);
+            read.All();
+            return read;
+        }
+
+        Once(); // which ifs need a function, and then what those share with the code around them
+        boxes = [.. Once()._locals
             .Where(l => l is { Shared: true, Changes: true, Owner.Module: false })
-            .Select(l => l.Declared).ToHashSet();
-        var second = new Luau(file, source, tokens, script, boxes, wide);
-        second.All();
-        return new LuaFile(second._out.ToString(), second._globals, second._requires,
-            second._declares, second._fields, second._shown.ToString(), second._guessed,
-            second._typed, second._lone);
+            .Select(l => l.Declared)];
+        var last = Once();
+        return new LuaFile(last._out.ToString(), last._globals, last._requires, last._declares,
+            last._fields, last._shown.ToString(), last._guessed, last._typed, last._lone);
     }
 
     /// <summary>What the checker sees for a nil and a false that something else follows.</summary>
@@ -148,7 +155,8 @@ public sealed class Luau
     }
 
     private Token Now => _tokens[_at];
-    private Token Next => _tokens[Math.Min(_at + 1, _tokens.Count - 1)];
+    private Token Next => After(_at);
+    private Token After(int at) => _tokens[Math.Min(at + 1, _tokens.Count - 1)];
 
     private bool Is(string text) => Now.Kind is Kind.Sign or Kind.Keyword && Now.Text == text;
 
@@ -166,15 +174,15 @@ public sealed class Luau
 
     private void Write(string text) => _out.Append(text);
 
-    private void Take() // writes the token as it is
-    {
-        _out.Append(Now.Before).Append(Now.Text);
-        _at++;
-    }
+    private void Take() => Pass(Now.Before + Now.Text); // writes the token as it is
 
-    private void Drop() // leaves the token out, but for its line breaks
+    // leaves the token out, but for its line breaks
+    private void Drop() => Pass(Now.Before is " " ? "" : Now.Before);
+
+    private void Pass(string written)
     {
-        if (Now.Before is not ("" or " ")) _out.Append(Now.Before);
+        if (Now.Kind == Kind.End) throw Wrong($"{Here} was not expected");
+        _out.Append(written);
         _at++;
     }
 
@@ -209,7 +217,9 @@ public sealed class Luau
 
     private Local Declare(string name, int token)
     {
-        var typed = token > 0 && _tokens[token + 1].Text == ":";
+        var mine = !_bare && name is "LOOP" or "ITER" or "T_" or "K_";
+        if (mine) throw Wrong($"{name} is a name that mw uses itself: use another");
+        var typed = token > 0 && After(token).Text == ":";
         var local = new Local(_scope.Function, token)
         {
             Boxed = _boxes.Contains(token), Typed = typed,
@@ -299,11 +309,9 @@ public sealed class Luau
                 Inside(Block);
                 Expect("end");
                 break;
-            case "return":
-                Return();
-                break;
-            case "break": Take(); break;
-            case ";": Take(); break;
+            case "return": Return(); break;
+            case "break" when _loops.Count == 0: throw Wrong("break is only for loops");
+            case "break" or ";": Take(); break;
             default: Assignment(); break;
         }
     }
@@ -331,7 +339,7 @@ public sealed class Luau
     }
 
     private (int, int) Place(Token token) =>
-        (token.Line, token.At - (_source.LastIndexOf('\n', token.At) + 1));
+        (token.Line, token.At - (_source.AsSpan(0, token.At).LastIndexOf('\n') + 1));
 
     // whether `continue` is a name here, and no order
     private bool Continues() =>
@@ -502,17 +510,18 @@ public sealed class Luau
     private int Body(bool self, (int, int) place, bool written = false)
     {
         var (begins, function) = (0, new Function());
-        if (Is("<")) SkipAngles();
+        if (Is("<")) SkipPair("<", ">");
         Expect("(");
         if (written) Write(Is(")") ? "self" : "self,");
         Inside(() =>
         {
             var names = new List<(string Name, int Token)>();
-            if (self) Declare("self", -1);
+            if (self) names.Add(("self", -_at)); // each method has its own
             while (!Is(")"))
             {
+                function.More = Is("...");
                 if (Now.Kind == Kind.Name) names.Add((Now.Text, _at));
-                else if (!Is("...")) throw Wrong($"a parameter expected, not {Here}");
+                else if (!function.More) throw Wrong($"a parameter expected, not {Here}");
                 Take();
                 Annotation();
                 if (!Accept(",")) break;
@@ -563,7 +572,11 @@ public sealed class Luau
             if (kind != Value.Call) throw Wrong($"{Here} was not expected");
             var part = _tokens[first + 1].Text == "." ? $".{_tokens[first + 2].Text}" : "";
             var called = _tokens[first].Text + part;
-            if (Pair(first + (part == "" ? 1 : 3))) _lone.Add((called, _tokens[first].Line));
+            // no parameter, and no function of the map's own that is called like one of the core's
+            var known = Known(called.Split('.')[0]) is not { } local
+                || (local.Owner == _whole && called is not ("each" or "during"));
+            var once = _call == first + (part == "" ? 1 : 3); // and none of what it gives
+            if (known && once) _lone.Add((called, _tokens[first].Line));
             return;
         }
 
@@ -578,20 +591,6 @@ public sealed class Luau
         {
             _declares.Add($"declare {_tokens[first].Text}: {Source(_cast.From, _cast.To)}");
         }
-    }
-
-    // whether the tokens from one to here are a pair of parentheses with what is in it
-    private bool Pair(int from)
-    {
-        var depth = 0;
-        for (var i = from; i < _at; i++)
-        {
-            if (_tokens[i] is { Kind: Kind.Sign, Text: "(" }) depth++;
-            if (_tokens[i] is { Kind: Kind.Sign, Text: ")" }) depth--;
-            if (depth == 0) return i == _at - 1;
-        }
-
-        return false;
     }
 
     // ---- values ----
@@ -642,6 +641,7 @@ public sealed class Luau
         {
             var (sign, strength) = (Now.Text, Strength(Now.Text));
             Take();
+            if (strength == 3) _guessed.Add(Place(Now)); // that two known ones differ is said else
             Expression(sign is ".." or "^" ? strength - 1 : strength);
             value = strength >= 9 ? Value.True : Value.Any;
         }
@@ -652,6 +652,7 @@ public sealed class Luau
     private Value Simple()
     {
         Value value;
+        var (start, more) = (_out.Length, Is("..."));
         if (Now.Kind is Kind.Number or Kind.Text || Is("true"))
         {
             Take();
@@ -659,7 +660,7 @@ public sealed class Luau
         }
         else if (Is("nil") || Is("false") || Is("..."))
         {
-            if (Is("...") && _scope.Function.Value) throw Wrong("... is not for here: use a local");
+            if (more && !_scope.Function.More) throw Wrong("... is not known here: use a local");
             Take();
             value = Value.Any;
         }
@@ -684,6 +685,8 @@ public sealed class Luau
             value = Suffixed(false, out _);
         }
 
+        var one = Is("::") && (more || value == Value.Call); // of all that it gives
+        if (one) Write($" ({Tail(start)})");
         while (Is("::"))
         {
             Drop();
@@ -696,14 +699,11 @@ public sealed class Luau
     }
 
     // if a then b else c: `(a) and b or c` when b is surely something, else a function that is
-    // called
+    // called. Which of them need one is known when the file is read again.
     private Value IfValue()
     {
         var token = _at;
-        var (from, globals, locals) = (_out.Length, _globals.Count, _locals.Count);
         var function = _wide.Contains(token);
-        var sure = true;
-
         void Parts()
         {
             Drop();
@@ -714,7 +714,7 @@ public sealed class Luau
                 if (!Is("then")) throw Wrong($"'then' expected, not {Here}");
                 Drop();
                 Write(function ? " then return (" : ") and");
-                sure &= Expression() == Value.True;
+                if (Expression() != Value.True) _wide.Add(token);
                 Write(function ? ")" : " or");
                 if (Is("else")) break;
                 if (!Is("elseif")) throw Wrong($"'else' expected, not {Here}");
@@ -728,23 +728,10 @@ public sealed class Luau
             Write(function ? ")" : "");
         }
 
-        if (!function)
-        {
-            Write(" (");
-            Parts();
-            Write(")");
-            if (sure) return Value.Any;
-            _wide.Add(token); // read it again, as a function
-            _out.Length = from;
-            _at = token;
-            _globals.RemoveRange(globals, _globals.Count - globals);
-            _locals.RemoveRange(locals, _locals.Count - locals);
-            function = true;
-        }
-
-        Write(" (function()");
-        Inside(Parts, new Function { Value = true });
-        Write(" end end)()");
+        Write(function ? " (function()" : " (");
+        if (function) Inside(Parts, new Function());
+        else Parts();
+        Write(function ? " end end)()" : ")");
         return Value.Any;
     }
 
@@ -781,6 +768,7 @@ public sealed class Luau
         var from = _out.Length;
         parts = default;
         var kind = Value.Path;
+        var guessed = Now.Kind == Kind.Name && Loose(Now);
         if (Is("("))
         {
             Take();
@@ -813,6 +801,7 @@ public sealed class Luau
                 var owner = target ? _out.ToString(from, _out.Length - from) : null;
                 Take();
                 var key = _out.Length;
+                if (guessed) _guessed.Add(Place(Now));
                 var plain = Now.Kind is Kind.Name or Kind.Number or Kind.Text && Next.Text == "]";
                 Expression();
                 parts = (owner, target ? _out.ToString(key, _out.Length - key) : "");
@@ -822,18 +811,20 @@ public sealed class Luau
             else if (Is("(") || Is("{") || Is(":") || Now.Kind == Kind.Text)
             {
                 if (Accept(":")) Take();
+                var call = _at;
                 if (Is("{")) Table();
                 else if (Now.Kind == Kind.Text) Take();
                 else
                 {
-                    var format = _tokens[_at - 1].Text == "format"; // its %s takes anything
+                    // the %s of format takes anything, and so does a list that says nothing of it
+                    var any = _tokens[_at - 1].Text is var name && name == "format"
+                        || (name == "insert" && Loose(Next));
                     Expect("(");
-                    if (!Is(")")) Expressions(format);
+                    if (!Is(")")) Expressions(any);
                     Expect(")");
                 }
 
-                kind = Value.Call;
-                parts = default;
+                (kind, parts, _call) = (Value.Call, default, call);
             }
             else
             {
@@ -841,6 +832,9 @@ public sealed class Luau
             }
         }
     }
+
+    // whether it is a local without a type
+    private bool Loose(Token token) => Known(token.Text) is { Typed: false };
 
     // ---- types: read, and left out ----
 
@@ -858,84 +852,48 @@ public sealed class Luau
         if (exported) Drop();
         Drop();
         Drop();
-        if (Is("<")) SkipAngles();
+        if (Is("<")) SkipPair("<", ">");
         if (!Is("=")) throw Wrong($"'=' expected, not {Here}");
         Drop();
         SkipType();
         _declares.Add((exported ? "" : "export ") + Source(from, _at));
     }
 
-    private void SkipAngles()
-    {
-        Drop();
-        var depth = 1;
-        for (; depth > 0; Drop())
-        {
-            if (Now.Kind == Kind.End) throw Wrong("a type that never ends");
-            depth += Is("<") ? 1 : Is(">") ? -1 : 0;
-        }
-    }
-
     private void SkipPair(string open, string close)
     {
-        for (var depth = 0; ; )
+        var depth = 0;
+        do
         {
-            if (Now.Kind == Kind.End) throw Wrong("a type that never ends");
             depth += Is(open) ? 1 : Is(close) ? -1 : 0;
             Drop();
-            if (depth == 0) return;
         }
+        while (depth > 0);
     }
 
+    // What joins two types is read as a part of the second, also the `->` of a function.
     private void SkipType()
     {
-        if (Is("|") || Is("&")) Drop();
-        while (true)
+        bool Joins() => Is("|") || Is("&") || Is("->");
+        do
         {
-            if (Is("<")) SkipAngles();
-            if (Is("..."))
+            if (Joins()) Drop();
+            if (Is("<")) SkipPair("<", ">");
+            if (Is("...")) Drop();
+            var named = Now.Kind is Kind.Name or Kind.Text or Kind.Keyword;
+            if (Is("(")) SkipPair("(", ")");
+            else if (Is("{")) SkipPair("{", "}");
+            else if (!named) throw Wrong($"a type expected, not {Here}");
+            if (named)
             {
-                Drop();
-                SkipType();
-                return;
-            }
-
-            if (Is("("))
-            {
-                SkipPair("(", ")");
-                if (Is("->"))
-                {
-                    Drop();
-                    SkipType();
-                    return;
-                }
-            }
-            else if (Is("{"))
-            {
-                SkipPair("{", "}");
-            }
-            else if (Now.Kind is Kind.Name or Kind.Text or Kind.Keyword)
-            {
-                var type = Now.Text;
-                Drop();
-                if (type == "typeof" && Is("(")) SkipPair("(", ")");
-                while (Is("."))
-                {
-                    Drop();
-                    Drop();
-                }
-
-                if (Is("<")) SkipAngles();
+                var made = Now.Text == "typeof";
+                for (Drop(); Is("."); Drop()) Drop();
+                if (made && Is("(")) SkipPair("(", ")");
+                if (Is("<")) SkipPair("<", ">");
                 if (Is("...")) Drop();
-            }
-            else
-            {
-                throw Wrong($"a type expected, not {Here}");
             }
 
             while (Is("?")) Drop();
-            if (!Is("|") && !Is("&")) return;
-            Drop();
         }
+        while (Joins());
     }
 }

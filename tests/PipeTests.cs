@@ -1,3 +1,6 @@
+using System.IO.Pipes;
+using System.Security.Cryptography;
+using System.Text;
 using Xunit;
 
 namespace Mw.Tests;
@@ -33,5 +36,34 @@ public sealed class PipeTests
         {
             done = true;
         }
+    }
+
+    // Any program may write to a pipe, and that costs nobody the open game.
+    [Theory]
+    [InlineData("this is no JSON\n")]
+    [InlineData("null\n")]
+    [InlineData("[1]\n")]
+    [InlineData("")]
+    public void ALineThatIsNotTheToolsIsPassedOver(string line)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "mw-pipe-" + Guid.NewGuid());
+        var requests = Pipe.Serve(folder);
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(folder.ToLowerInvariant()));
+        var name = "mw-" + Convert.ToHexString(hash)[..16];
+        using (var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut))
+        {
+            pipe.Connect(2000);
+            pipe.Write(Encoding.UTF8.GetBytes(line));
+        }
+
+        var well = false;
+        var asks = new Thread(() => well = Pipe.Ask(folder, ["do"], _ => { }));
+        asks.Start();
+        Request? request = null;
+        Assert.True(SpinWait.SpinUntil(() => requests.TryDequeue(out request), 5000));
+        request!.Finish(true);
+        asks.Join();
+        Assert.True(well);
+        Assert.Empty(requests);
     }
 }

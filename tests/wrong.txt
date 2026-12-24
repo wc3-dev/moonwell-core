@@ -186,3 +186,9 @@ print(object.item { id = "I000", name = "Ring" })
   this Item needs a field from
 PauseUnit(u, true)
   PauseUnit is @world's: use give(unit, World.paused, true)
+local list: {number} = {} table.insert(list, "a")
+  Expected this to be 'number', but got 'string'
+local n = GetHeroLevel(u) print(n < "5")
+  Cannot compare unrelated types 'number' and 'string' with '<'
+print(unpack({ 1 }))
+  unpack is not for maps: use table.unpack

@@ -38,5 +38,12 @@ public sealed class SavesTests : IDisposable
         Assert.Equal(["files/"], Seen(saves));
         File.WriteAllText(Path.Combine(folder, "a.mdl"), "model");
         Assert.Equal(["files/a.mdl"], Seen(saves));
+        // and one that goes and comes again, as when another branch is checked out
+        Directory.Delete(folder, true);
+        Seen(saves);
+        Directory.CreateDirectory(folder);
+        Seen(saves);
+        File.WriteAllText(Path.Combine(folder, "b.mdl"), "model");
+        Assert.Contains("files/b.mdl", Seen(saves));
     }
 }

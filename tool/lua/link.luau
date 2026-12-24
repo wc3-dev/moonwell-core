@@ -4,13 +4,16 @@ local mw = ...
 local CARRIER = FourCC("AHbz") -- a file can't give the map a text, but it can set this tooltip
 local asked, said, lines = 1, 1, {} :: {string}
 
----Says a line to the tool.
+---Says a line to the tool. One of the tool's own begins with a sign that no map writes.
 function mw.tell(line: string): () lines[#lines + 1] = line end
+
+---Answers what the tool has asked, in one line.
+function mw.answer(id: number, text: string): () mw.tell(`\1{id} {text:gsub("\n", "\1")}`) end
 
 -- A file holds what is preloaded, one `call Preload( "..." )` a line. Closing the text and going on
 -- in a comment makes a line of our own of it.
 local function put(name: string, text: string): ()
-  text = text:gsub("~", "~~"):gsub("\r", ""):gsub("\n", "~n")
+  text = text:gsub("~", "~~"):gsub("\r", ""):gsub("\n", "~n"):gsub("\1", "~m")
   PreloadGenClear()
   PreloadGenStart()
   for at = 1, #text, 200 do Preload("\")\n" .. text:sub(at, at + 199) .. "\n//") end
@@ -37,10 +40,10 @@ local function read(): ()
   local number, text = (BlzGetAbilityTooltip(CARRIER, 0) or ""):match("^(%d+)|(.*)$")
   if tonumber(number) ~= asked then return end
   asked += 1
-  local act, problem = load(text or "", "=link", "t", _G)
-  local ok = act ~= nil
-  if act then ok, problem = pcall(act, mw) end
-  if not ok then mw.tell(`={asked - 1} ERROR {problem}`) end
+  local ok, problem = pcall(function()
+    (assert(load(text or "", "=link", "t", _G)) :: any)(mw, asked - 1)
+  end)
+  if not ok then mw.answer(asked - 1, `ERROR {problem}`) end
 end
 
 ---- the World Editor's things, as the World Editor placed them ----
@@ -100,7 +103,7 @@ end
 local function timed(id: number, act: () -> ()): ()
   local began = os.clock()
   act()
-  mw.tell(`={id} {math.floor((os.clock() - began) * 1000)}`)
+  mw.answer(id, `{math.floor((os.clock() - began) * 1000)}`)
 end
 
 ---Plays the map from its start.
@@ -120,6 +123,7 @@ function mw.show(value: any, deep: number): string
   if kind == "userdata" then
     local name = tostring(value)
     if name:sub(1, 5) ~= "unit:" then return name end
+    if GetUnitTypeId(value) == 0 then return "a unit that is gone" end
     local id = ("%s"):format(string.pack(">I4", GetUnitTypeId(value)))
     return ("%s (%s) at %.0f, %.0f with %.0f life"):format(
       GetUnitName(value), id, GetUnitX(value), GetUnitY(value), GetWidgetLife(value))
@@ -143,14 +147,14 @@ end
 ---Runs code as a script of the map, and tells what it returns. What it makes stays.
 function mw.run(id: number, lua: string): ()
   local map = mw.map
-  local act = load(lua, "=do", "t", map.names) :: any
+  local act: any = assert(load(lua, "=do", "t", map.names))
   map.inner.start("do", function()
     local answer = "stopped"
-    map.core.atEnd(function() if answer ~= "" then mw.tell(`={id} {answer}`) end end)
+    map.core.atEnd(function() if answer ~= "" then mw.answer(id, answer) end end)
     local list: any = table.pack(act())
     for i = 1, list.n do list[i] = mw.show(list[i], 0) end
     answer = ""
-    mw.tell(`={id} OK {table.concat(list, "\t")}`)
+    mw.answer(id, `OK {table.concat(list, "\t")}`)
   end, map.inner.world, true)
 end
 
@@ -162,12 +166,13 @@ function mw.start(): ()
   mw.beat = 0
   TimerStart(CreateTimer(), 0.05, true, function()
     mw.beat += 1
-    if mw.beat % 100 == 0 and #lines == 0 then mw.tell(".") end -- shows that the game goes on
-    local ok, problem = pcall(read)
-    if not ok then mw.tell("ERROR " .. tostring(problem)) end
-    if mw.step then mw.step() end
+    if mw.beat % 100 == 0 and #lines == 0 then mw.tell("\1") end -- shows that the game goes on
+    for _, act in ipairs { read, mw.step } do
+      local ok, problem = pcall(act)
+      if not ok then mw.tell("ERROR " .. tostring(problem)) end
+    end
     write()
   end)
-  mw.tell("open")
+  mw.tell("\1open")
   if mw.first then mw.play(0) else mw.again("code/") end
 end

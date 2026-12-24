@@ -177,3 +177,13 @@ local camp = Rect(0, 0, 500, 500) for _, o in near(camp, 0) do IssuePointOrder(o
 each(function() return near(u, 300, function(o) return GetOwningPlayer(o) == Player(1) end) end):run("seen", function(o) give(o, paused, true) multiply(o, speed, 0.5) wait(5) end)
 local ring = CreateItem(FourCC("ratc"), 0, 0) if distance(u, ring) < 200 then own(effect("a.mdl", ring), DestroyEffect) UnitAddItem(u, ring) end
 teach(u, "AHbz", 2) teach(u, object.ability { id = "A000", from = "AHad", levels = 1 })
+local function pad(v) local s = v .. "   " return s:sub(1, 3) end print(pad(1))
+local function shout(v) return ("<" .. v .. ">"):upper() end print(shout(1))
+local function f(a, b) local s = a .. "," .. b return s < "y", s:rep(2), s:gsub("a", "b") end print(f(1, 2))
+local index = {} for i, name in ipairs({ "a", "b" }) do index[i] = name index[name] = i end
+local marks = {} local he = GetTriggerUnit() marks[he] = 1 marks[Player(0)] = 2
+local settings = { a = 1 } local function read(key) return settings[key] end print(read("a"), settings[1])
+local list = {} list[#list + 1] = "a" table.insert(list, { x = 1 })
+local fell = event("fell") local log = { fell = function() end } log.fell() local function f(fell) fell() end f(print) fell():on(print)
+local function each(list, f) for _, v in ipairs(list) do f(v) end end each({ 1 }, print)
+local queue = {} function queue.wait(q, more) return more end queue.wait(queue)

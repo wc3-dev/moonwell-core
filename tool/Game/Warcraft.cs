@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace Mw.Game;
 
@@ -17,8 +18,11 @@ public sealed class Warcraft : IDisposable
         Path.GetTempPath(), "moonwell-core", "mw.w3x");
 
     private readonly Settings _settings;
+    private readonly PosixSignalRegistration[] _signals;
     private readonly Job _job;
     private readonly Stopwatch _open = Stopwatch.StartNew();
+    private readonly Timer _looks; // for a crash, which takes 4 ms
+    private bool _crashed, _over;
 
     /// <summary>
     /// Has a map written, when no other game is open, opens it and waits until it says that it
@@ -28,24 +32,22 @@ public sealed class Warcraft : IDisposable
     {
         var program = Path.Combine(Paths.Game, "_retail_", "x86_64", "Warcraft III.exe");
         _settings = new Settings(say);
+        var others = Crashes();
+        _looks = new Timer(_ => _crashed |= Crashes().Except(others).Any(), null, 500, 500);
+        // Ctrl+C ends the tool in the midst of whatever it does
+        _signals = [.. new[] { PosixSignal.SIGINT, PosixSignal.SIGQUIT }
+            .Select(s => PosixSignalRegistration.Create(s, _ => Dispose()))];
         try
         {
             Forget();
             write(Map);
-        }
-        catch
-        {
-            _settings.Dispose();
-            throw;
-        }
-
-        Link = new Link();
-        _open.Restart();
-        var options = "-launch -nowfpause -windowmode windowedfullscreen";
-        if (look.Graphics != null) options += $" -hd {Array.IndexOf(Look.Kinds, look.Graphics)}";
-        _job = new Job(program, $"{options} -loadfile \"{Map}\"", look.Hidden);
-        try
-        {
+            Link = new Link(Path.Combine(Paths.Documents, "CustomMapData", "mw"));
+            Link.Clean();
+            _open.Restart();
+            var options = "-launch -nowfpause -windowmode windowedfullscreen";
+            var kind = Array.IndexOf(Look.Kinds, look.Graphics);
+            if (kind >= 0) options += $" -hd {kind}";
+            _job = new Job(program, $"{options} -loadfile \"{Map}\"", look.Hidden);
             for (var next = 0.0; !Link.Opened(); Thread.Sleep(20))
             {
                 if (_job.Ended) throw new Problem("the game closed as it started");
@@ -75,7 +77,11 @@ public sealed class Warcraft : IDisposable
     public double Seconds => _open.Elapsed.TotalSeconds;
 
     /// <summary>Whether the game is gone, by itself or in a crash.</summary>
-    public bool Ended => _job.Ended || Process.GetProcessesByName("BlizzardError").Length > 0;
+    public bool Ended => _crashed || _job.Ended;
+
+    // The windows that tell of a crash. They stay open, also those of other games.
+    private static int[] Crashes() =>
+        [.. Process.GetProcessesByName("BlizzardError").Select(p => p.Id)];
 
     // Removes what the tool's games have saved. A save is good for the very map that it was made
     // in, and where one is left the game writes the next under another name.
@@ -143,18 +149,24 @@ public sealed class Warcraft : IDisposable
 
     public void Dispose()
     {
-        _job?.Dispose();
-        try
+        lock (_open) // Ctrl+C does it on a thread of its own
         {
-            Link.Clean();
-            Forget();
-            File.Delete(Map);
-        }
-        catch (IOException)
-        {
-            // the next game to open does it
-        }
+            if (_over) return;
+            _over = true;
+            _looks.Dispose();
+            _job?.Dispose();
+            try
+            {
+                Link?.Clean();
+                Forget();
+                File.Delete(Map);
+            }
+            catch (IOException)
+            {
+                // the next game to open does it
+            }
 
-        _settings.Dispose();
+            _settings.Dispose();
+        }
     }
 }

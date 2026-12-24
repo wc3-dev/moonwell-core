@@ -51,6 +51,7 @@ public sealed class Session : IDisposable
     public bool Start(Look look, bool main)
     {
         if (!Check()) return false;
+        if (Open) _build.Try(); // it is not closed for one that can't be
         _game?.Dispose();
         _sources.Opened();
         _told.Clear();
@@ -61,20 +62,13 @@ public sealed class Session : IDisposable
         return true;
     }
 
-    /// <summary>Writes a map that waits for the tool.</summary>
-    public bool Pack(string file)
+    /// <summary>Writes the finished map, or into a file of another name one that waits.</summary>
+    public bool Write(string? waiting = null)
     {
         if (!Check()) return false;
-        _build.Write(file, Kind.Waiting);
-        return true;
-    }
-
-    /// <summary>Writes the finished map.</summary>
-    public bool Finish()
-    {
-        if (!Check()) return false;
-        var file = Path.Combine(_project.Folder, "build", _project.Name + ".w3x");
-        _build.Write(file, Kind.Finished);
+        var name = string.Concat(_project.Name.Split(Path.GetInvalidFileNameChars()));
+        var file = waiting ?? Path.Combine(_project.Folder, "build", name + ".w3x");
+        _build.Write(file, waiting == null ? Kind.Finished : Kind.Waiting);
         Say(file);
         return true;
     }
@@ -88,8 +82,8 @@ public sealed class Session : IDisposable
 
     private void Tell(string line)
     {
-        if (line == "." || line.StartsWith('=') || _twin?.Hears(line) == true) return;
-        Say(line);
+        if (line is ['\u0001', .. var own]) _twin?.Hears(own); // the tool's, not the map's
+        else Say(line);
     }
 
     // Asks the map and waits for its answer, or until it is enough. The map says something every
@@ -104,7 +98,8 @@ public sealed class Session : IDisposable
             string? answer = null;
             foreach (var line in link.Hear())
             {
-                if (line.StartsWith($"={id} ")) answer = line[(line.IndexOf(' ') + 1)..];
+                var ours = $"\u0001{id} ";
+                if (line.StartsWith(ours)) answer = line[ours.Length..].Replace('\u0001', '\n');
                 else Tell(line);
             }
 
@@ -127,7 +122,7 @@ public sealed class Session : IDisposable
     private string Changed()
     {
         var files = _sources.Take(Game.Link.Loaded).Select(
-            f => $"['{f.Key}'] = {(f.Value == null ? "false" : Build.Quote(f.Value))}");
+            f => $"['{Build.Name(f.Key)}'] = {(f.Value == null ? "false" : Build.Quote(f.Value))}");
         Game.Link.Loaded = false;
         return $"mw.put {{{string.Join(", ", files)}}} ";
     }
@@ -143,7 +138,7 @@ public sealed class Session : IDisposable
         }
 
         string took;
-        do took = Ask(Changed() + "mw.play($ID)"); while (took == Lost);
+        do took = Ask(Changed() + "mw.play(ID)"); while (took == Lost);
         var ms = since.ElapsedMilliseconds;
         Say(took.StartsWith("ERROR") ? took : $"playing {ms} ms after the save");
         Compare();
@@ -163,7 +158,11 @@ public sealed class Session : IDisposable
                 var (now, known) = (Value(thing), before.TryGetValue(thing.Id, out var was));
                 var same = known ? was == now : thing.Fixed != null && now == "";
                 if (!same && _told.Add(thing.Id + now)) Say(thing.Name + Reopen);
+                before.Remove(thing.Id);
             }
+
+            _build.Things.FindAll(t => before.ContainsKey(t.Id) && _told.Add(t.Id))
+                .ForEach(t => Say(t.Name + Reopen));
         }
         catch (Problem problem)
         {
@@ -173,7 +172,7 @@ public sealed class Session : IDisposable
 
     /// <summary>Plays the scenes with this in their name or file. Says if all went well.</summary>
     public bool Scenes(string which) =>
-        Check() && Result(which, Ask($"{Changed()} mw.scenes($ID, {Build.Quote(which)})"));
+        Check() && Result(which, Ask($"{Changed()} mw.scenes(ID, {Build.Quote(which)})"));
 
     private bool Result(string which, string answer)
     {
@@ -205,8 +204,9 @@ public sealed class Session : IDisposable
             {
                 var answers = $"{{ {string.Join(", ", twin.Answers.Select(Build.Quote))} }}";
                 var answer = Ask(
-                    $"mw.twin($ID, {Build.Quote(scenes)}, 60, {(second ? answers : "nil")})",
+                    $"mw.twin(ID, {Build.Quote(scenes)}, 60, {(second ? answers : "nil")})",
                     () => twin.Differs != null);
+                if (answer.StartsWith("ERROR ")) throw new Problem(answer);
                 if (scenes != "" && twin.Differs == null) well = Result(scenes, answer);
             }
 
@@ -224,7 +224,7 @@ public sealed class Session : IDisposable
         var (lua, problems) = _sources.Try(code);
         problems.ForEach(Say);
         if (problems.Count > 0) return false;
-        var answer = Ask($"mw.run($ID, {Build.Quote(lua)})");
+        var answer = Ask($"mw.run(ID, {Build.Quote(lua)})");
         var well = answer.StartsWith("OK ");
         if (answer != "stopped") Say(well ? answer[3..] : answer);
         return well;

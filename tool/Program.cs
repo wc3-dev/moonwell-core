@@ -28,7 +28,9 @@ catch (Problem problem)
 bool Run()
 {
     var options = args.Where(a => a.StartsWith("--")).ToArray();
-    var words = args.Except(options).ToArray();
+    var words = args.Where(a => !a.StartsWith("--")).ToArray();
+    var other = options.FirstOrDefault(o => o != "--hidden" && !Look.Kinds.Contains(o[2..]));
+    if (other != null) throw new Problem($"there is no {other}: `mw` alone tells what there is");
     var one = words.Length > 1 ? words[1] : "";
     var open = Pipe.Open(Here());
     switch (words.FirstOrDefault())
@@ -51,9 +53,9 @@ bool Run()
             if (open) throw new Problem("a game is open: `mw stop` closes it");
             return With(s => s.Twin(one));
         case "build":
-            return With(s => s.Finish());
+            return With(s => s.Write());
         case "pack" when one != "": // a map as `mw play` makes it, for a look without the game
-            return With(s => s.Pack(Path.GetFullPath(one)));
+            return With(s => s.Write(Path.GetFullPath(one)));
         case "generate" when one != "": // for a new version of the game: writes tool/data
             Console.WriteLine(Generate.All(Paths.Game, one));
             return true;
@@ -91,7 +93,7 @@ static string Here()
 
 static bool New(string name)
 {
-    var folder = Path.GetFullPath(name);
+    var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(name));
     if (Directory.Exists(folder)) throw new Problem($"{folder} is there already");
     foreach (var (file, path) in Project.Files(Path.Combine(AppContext.BaseDirectory, "new")))
     {
@@ -115,28 +117,27 @@ static bool New(string name)
 static bool Play(Look look)
 {
     var project = new Project(Here());
+    using var saves = new Saves(project); // what is saved as the game opens is played then
+    var requests = Pipe.Serve(project.Folder); // and who asks waits for it
     using var session = new Session(project, Console.WriteLine);
     if (!session.Start(look, true)) return false;
     Console.WriteLine("Ctrl+C closes the game");
     var ended = false;
-    Console.CancelKeyPress += (_, e) => e.Cancel = ended = true;
-    using var saves = new Saves(project);
-    var requests = Pipe.Serve(project.Folder);
     while (!ended && session.Open)
     {
-        session.Hear();
-        if (saves.Next(out var since, out var other))
+        var (request, well) = ((Request?)null, false);
+        try
         {
-            session.Play(since);
-            foreach (var file in other) session.Say(file + Session.Reopen);
-        }
-
-        if (requests.TryDequeue(out var request))
-        {
-            session.Say = request.Say;
-            var well = false;
-            try
+            session.Hear();
+            if (saves.Next(out var since, out var other))
             {
+                session.Play(since);
+                foreach (var file in other) session.Say(file + Session.Reopen);
+            }
+
+            if (requests.TryDequeue(out request))
+            {
+                session.Say = request.Say;
                 var asked = request.Asked;
                 if (asked is ["play", _, ..]) look = Looks(asked);
                 well = asked switch
@@ -148,15 +149,14 @@ static bool Play(Look look)
                     _ => ended = true,
                 };
             }
-            catch (Problem problem)
-            {
-                request.Say(problem.Message);
-            }
-
-            session.Say = Console.WriteLine;
-            request.Finish(well);
+        }
+        catch (Exception e) when (request != null || session.Open) // it costs nobody the open game
+        {
+            session.Say(e is Problem ? e.Message : e.ToString());
         }
 
+        session.Say = Console.WriteLine;
+        request?.Finish(well);
         Thread.Sleep(4);
     }
 

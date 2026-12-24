@@ -18,7 +18,7 @@ public sealed class Settings : IDisposable
     private readonly FileStream _lock;
     private readonly FileInfo _file = new(Path.Combine(Paths.Documents, "War3Preferences.txt"));
     private readonly string _mark = Path.Combine(Mine, "mw.settings"); // while it can't be written
-    private readonly PosixSignalRegistration _closed;
+    private readonly List<PosixSignalRegistration> _closed;
 
     public Settings(Action<string> say)
     {
@@ -54,8 +54,9 @@ public sealed class Settings : IDisposable
         var mine = $"{Ours}{Environment.CurrentDirectory}";
         _lock.Write(Encoding.UTF8.GetBytes($"{mine}\nprocess {process}\nsince {now:O}\n"));
         _lock.Flush();
-        // when the terminal's window is closed there is no time for more than this
-        _closed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Free());
+        // when the terminal's window or the computer is closed there is no time for more than this
+        _closed = [.. new[] { PosixSignal.SIGHUP, PosixSignal.SIGTERM }
+            .Select(s => PosixSignalRegistration.Create(s, _ => Free()))];
         Free(); // in case that the tool was ended the hard way
         if (!_file.Exists || _file.IsReadOnly) return;
         File.WriteAllText(_mark, _file.FullName);
@@ -88,7 +89,7 @@ public sealed class Settings : IDisposable
     public void Dispose()
     {
         Free();
-        _closed.Dispose();
+        _closed.ForEach(c => c.Dispose());
         _lock.Dispose();
     }
 }

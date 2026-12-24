@@ -49,7 +49,7 @@ public static class Objects
         lua["nothing"] = new LuaHandle("handle", 1, 1, false);
         lua.Register("put", a =>
         {
-            if (a[0] is "tell") wrong.Add(((string)a[3]!).Replace("ERROR ", ""));
+            if (a[0] is "wrong") wrong.Add((string)a[3]!);
             else if (a[0] is "object") things.Add(new Thing((string)a[1]!, (string)a[3]!, []));
             else if (a[0] is "fixed") (things[^1].Fixed ??= []).Add((string)a[1]!);
             else things[^1].Values.Add(((string)a[1]!, (int)a[2]!, a[3]!));
@@ -93,7 +93,8 @@ public static class Objects
             }
         }
 
-        return text + "function FourCC(s) return (string.unpack('>i4', s)) end\n";
+        return text + "function FourCC(s) return (string.unpack('>i4', s)) end\n"
+            + "function math.random(a, b) return a and (b and a or 1) or 0 end\n";
     }
 
     /// <summary>The World Editor's object files with the things added, by their names.</summary>
@@ -136,7 +137,8 @@ public static class Objects
 
     private static List<Change> Fields(Thing thing, Names names, bool ranks)
     {
-        var most = Math.Max(thing.Kind == "doodad" ? 10 : 4, thing.Values.Max(v => v.Rank));
+        // no ability of the game's has more than 6 levels
+        var most = Math.Max(thing.Kind == "doodad" ? 10 : 6, thing.Values.Max(v => v.Rank));
         var levels = thing.Number("levels", most); // a value for all levels is written for each
         var changes = new List<Change>();
         var values = thing.Values.Where(v => v.Name is not ("id" or "from"));
@@ -144,13 +146,14 @@ public static class Objects
         {
             var field = names.Fields[thing.Kind].GetValueOrDefault(name)
                 ?? throw Wrong(thing, $"there is no field {name}");
-            var made = value switch
+            var made = (field.Type, value) switch
             {
-                bool yes => yes ? 1 : 0,
-                float number when field.Type is "int" => number == MathF.Floor(number) ? (int)number
+                ("bool", bool yes) => yes ? 1 : 0,
+                ("int", float number) => number == MathF.Floor(number) ? (int)number
                     : throw Wrong(thing, $"{name} takes whole numbers, not {number}"),
-                int number when field.Type is "real" or "unreal" => (float)number,
-                _ => value,
+                ("real" or "unreal", int number) => (float)number,
+                ("int", int) or ("real" or "unreal", float) or ("string", string) => value,
+                _ => throw Wrong(thing, $"{name} takes a {field.One}, not {value}"),
             };
             foreach (var r in field.Levels && rank == 0 ? Enumerable.Range(1, levels) : [rank])
             {

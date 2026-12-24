@@ -8,6 +8,8 @@ local function kind(name: string): any
     if inner.playing() then
       error("object data belongs in another file of code/: a map has its data before it plays", 2)
     end
+    local id = type(value) == "table" and value.id
+    if type(id) ~= "string" then error(`object.{name} needs data with an id, a text`, 0) end
     inner.objects[#inner.objects + 1] = { kind = name, value = value, fixed = fixed }
     return value
   end

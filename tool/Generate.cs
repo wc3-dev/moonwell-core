@@ -12,11 +12,14 @@ namespace Mw;
 public static partial class Generate
 {
     // These only read, so that a view may use them. All others change the game, but for the next
-    // two lists.
+    // two lists, and so do those that make a place or a rect of what they read.
     [GeneratedRegex("""
-        ^(Blz)?(Get|Is|Has|Count|Convert|StringH|StringL|StringC|SubString|AbilityId|UnitId|UnitHas
-        |UnitAlive|OrderId|Frame(Get|Is)|GroupGet|GroupUnit|Unit(InventorySize|ItemInSlot)
-        |Bit(Or|And|Xor))
+        ^(?!GetRandom|\w*Get\w*(Loc|WorldBounds|RallyPoint|MousePosition)$)
+        (Blz)?(Get|Is(?!sue)|Ha(s|ve)|Count|Convert|StringH|StringL|StringC|SubString|AbilityId
+        |OrderId|Frame(Get|Is)|Group(Get|Unit)|FirstOfGroup|Bit(Or|And|Xor)|ForceHas|HeroGlowIs
+        |Unit(Id|Has|Alive|Is|Can(?!cel)|Count|InventorySize|ExtendedInventorySize|ItemIn)|TriggerIs
+        |Waygate(Get|Is)|Load(?!Game|TOC)|Leaderboard(Get|Has)|PlayerGet|Multiboard(Is|Get(?!Item))
+        |CameraSetupGet|VersionGet)
         |^(Player|I2S|I2R|R2S|R2I|R2SW|S2I|S2R|Deg2Rad|Rad2Deg|Sin|Cos|Tan|Asin|Acos|Atan|Atan2
         |SquareRoot|Pow|MathRound)$
         """, RegexOptions.IgnorePatternWhitespace)]
@@ -24,9 +27,12 @@ public static partial class Generate
 
     // These differ from computer to computer.
     [GeneratedRegex("""
-        ^(GetLocalPlayer|GetCamera(BoundMin|BoundMax|Field|TargetPosition|EyePosition)\w*
-        |BlzGetLocale|BlzGetLocalClient\w+|BlzIsLocalClientActive|BlzGetMouseFocusUnit
-        |BlzGetLocal\w+|BlzFrameGet(Text|Value)|GetLocationZ|BlzGetUnitZ|GetUnitZ|GetHandleId)$
+        ^(GetLocalPlayer|GetCamera(BoundMin|BoundMax|Field|TargetPosition|EyePosition|Margin)\w*
+        |BlzGetLocal\w+|BlzIsLocalClientActive|BlzGetMouse(FocusUnit|ScreenPos.)|BlzGetHUDScale
+        |BlzIs(Key|MetaKey|MouseButton)Pressed|BlzPixelToFrame.|BlzFrameToPixel.|SaveGameExists
+        |GetSound(IsPlaying|IsLoading|Duration|FileDuration)|IsMultiboardMinimized|GetHandleId
+        |IsCineFilterDisplayed|SkinManagerGetLocalPath|BlzCameraGetCameraType|GetLocationZ
+        |BlzGetCameraAllows\w+|BlzFrameGet(Text|Value)|BlzGetUnitZ|GetUnitZ)$
         """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Private();
 
@@ -116,8 +122,7 @@ public static partial class Generate
         var names = Names(common).ToList();
         var differ = names.Where(n => Private().IsMatch(n)).ToList();
         var own = names.Where(n => Own().IsMatch(n)).ToList();
-        var changes = names.Except(differ).Except(own)
-            .Where(n => n.StartsWith("GetRandom") || !Reads().IsMatch(n));
+        var changes = names.Except(differ).Except(own).Where(n => !Reads().IsMatch(n));
         yield return "changes " + string.Join(' ', changes);
         yield return "own " + string.Join(' ', own);
         yield return "private " + string.Join(' ', differ);

@@ -18,11 +18,12 @@ local function loader(map: any): (string) -> any
   local kept: any, loading: any = {}, {}
   local function need(file: string): any
     if kept[file] ~= nil then return kept[file] end
-    if loading[file] then error(`{file} is needed to load itself`, 3) end
-    if not mw.files[file] then error(`there is no {file}`, 3) end
+    if loading[file] then error(`{file} is needed to load itself`, 2) end
+    if not mw.files[file] then error(`there is no {file}`, 2) end
+    local value, before = nil, mw.file
     loading[file], mw.file = true, file
-    local value = nil
     map.inner.safely(file, function() value = mw.load(file, map.names)() end)
+    mw.file = before
     kept[file] = if value == nil then true else value
     return kept[file]
   end

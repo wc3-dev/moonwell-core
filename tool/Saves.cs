@@ -46,6 +46,11 @@ public sealed class Saves : IDisposable
         watcher.Created += Seen;
         watcher.Deleted += Seen;
         watcher.Renamed += Seen;
+        watcher.Error += (_, _) => // too much at once, or the folder is gone: it is watched anew
+        {
+            lock (_lock) _later.Add((folder, other));
+            watcher.Dispose();
+        };
         watcher.EnableRaisingEvents = true;
         _watchers.Add(watcher);
     }
@@ -56,15 +61,15 @@ public sealed class Saves : IDisposable
     /// </summary>
     public bool Next(out Stopwatch since, out string[] other)
     {
-        foreach (var late in _later.FindAll(l => Directory.Exists(l.Folder)))
-        {
-            _later.Remove(late);
-            Watch(late.Folder, late.Other);
-            Saw(late.Other);
-        }
-
         lock (_lock)
         {
+            foreach (var late in _later.FindAll(l => Directory.Exists(l.Folder)))
+            {
+                _later.Remove(late);
+                Watch(late.Folder, late.Other);
+                Saw(late.Other);
+            }
+
             (since, other) = (_first!, []);
             if (_last == null || _last.ElapsedMilliseconds < 10) return false;
             other = [.. _other];

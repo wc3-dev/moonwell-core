@@ -107,7 +107,7 @@ public sealed class Words
 
             var type = Regex.Match(of, @"^\w*").Value;
             var known = _types.Contains(type) || types.Contains(type);
-            var guessed = Regex.IsMatch(of, @"^[A-Z]$|[|&]");
+            var guessed = Regex.IsMatch(of, @"^[A-Z]$|[|&]|^(?!setmetatable)\w+<"); // concat<...>
             return !known && (guessed || fields.Contains(key)) ? null
                 : There("field ", key, [.. _fields, .. fields]);
         }
@@ -173,8 +173,9 @@ public sealed class Words
 
         if (Is("^Argument count mismatch\\. (?<a>.+)$")) // a map's own function may do with fewer
         {
-            var dot = Regex.Match(line, @"\.(on|wait|ends|run) *\(");
-            if (dot.Success) return $"write a colon: `:{dot.Groups[1].Value}(`";
+            var dot = Regex.Match(line, @"(\)?)\.(on|wait|ends|run) *\(").Groups;
+            var own = dot[1].Value == "" && fields.Contains(dot[2].Value);
+            if (dot[0].Success && !own) return $"write a colon: `:{dot[2].Value}(`";
             var called = Regex.Match(line[Math.Min(found.Column, line.Length)..], @"^\w+").Value;
             var known = file.Globals.Any(g => g.Line == found.Line && g.Name == called)
                 || file.Bound.GetValueOrDefault(called)?.StartsWith('@') == true;

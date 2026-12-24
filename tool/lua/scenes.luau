@@ -50,8 +50,10 @@ end
 
 local function finish(r: Running): ()
   now = nil
-  local late = not r.done and not r.script.over
-  if late then r.wrong[#r.wrong + 1] = `not over after {LIMIT} seconds` end
+  local why = if r.script.over then "ended before all of it was played"
+    else `not over after {LIMIT} seconds`
+  if not r.done then r.wrong[#r.wrong + 1] = why end
+  r.map.stop() -- what goes wrong with that is the scene's too
   for i = r.errors + 1, #r.map.inner.errors do
     r.wrong[#r.wrong + 1] = "ERROR " .. r.map.inner.errors[i]
   end
@@ -80,7 +82,7 @@ function mw.step(): ()
   if asked == 0 then return end
   at += 1
   if at <= #list then return begin() end
-  mw.tell(`={asked} {#list} {failed} {checks} {("%.1f"):format(os.clock() - began)}`)
+  mw.answer(asked, `{#list} {failed} {checks} {("%.1f"):format(os.clock() - began)}`)
   asked = 0
   if mw.first then mw.play(0) end
 end

@@ -81,7 +81,7 @@ function mw.twin(id: number, scenes: string, seconds: number, answers: any): ()
       local text: string = if answers then answers[count] or "" else ""
       if not answers then
         map.core.only(player, function() text = tostring(see()) end)
-        mw.tell(`answer {(text:gsub("\n", "\1"))}`)
+        mw.tell(`\1answer {(text:gsub("\n", "\1"))}`)
       end
       map.core.wait(0.1)
       return text
@@ -89,9 +89,9 @@ function mw.twin(id: number, scenes: string, seconds: number, answers: any): ()
     map.inner.start("state", function()
       repeat
         map.core.wait(0.5)
-        mw.tell("state " .. state(map))
+        mw.tell("\1state " .. state(map))
       until scenes == "" and map.core.now() >= seconds
-      mw.tell(`={id} over`)
+      mw.answer(id, "over")
     end, map.inner.world, true)
   end
   -- Both games begin at the same moment of the game's time, else the units would be a step apart.

@@ -70,7 +70,12 @@ public sealed class LuauTests
     // numbers
     [InlineData("print(1_000, 0b101, 0xFF, 1e2, 7 // 2, 2 ^ 2, 1.5)", "1000 5 255 100.0 3 4.0 1.5")]
     [InlineData("print(-2 ^ 2, not nil == true, 1 .. 2, 2 ^ 3 ^ 2, #'ab' + 1)", "-4.0 true 12 512.0 3")]
+    // what a backslash begins, as far as Lua knows it, and with its line breaks
+    [InlineData("print('50\\% \\\\% \\65\\x42', \"a\\-b\", `\\{no\\} \\u{41}\\' \\%`, 'say \"hi\"')", "50% \\% AB a-b {no} A' % say \"hi\"")]
+    [InlineData("print('a\\z\n   b', `a\\z\n   b`, #'a\\\nb', #`a\\\nb`)", "ab ab 3 3")]
     // calls
+    [InlineData("local function f() return 1, 2 end print(f() :: any) print(#{ f() :: any, }, (f()))", "1|1 1")]
+    [InlineData("local function f(...) return ... :: number end print(f(1, 2))", "1")]
     [InlineData("local t = { f = function(self, x) return x end } print(t:f 'a', t:f { 1 }[1], t.f(t, 2))", "a 1 2")]
     [InlineData("local t = {} function t.a() return 1 end function t:b() return self == t end print(t.a(), t:b())", "1 true")]
     [InlineData("local t = { 1, 2; 3, x = 4, [5] = 6 } print(#{ 1, 2; 3 }, t.x, t[5])", "3 4 6")]
@@ -97,6 +102,18 @@ public sealed class LuauTests
         Assert.Equal("2", Play(luau));
         Assert.Equal("2", Play(luau, script: true));
         Assert.Contains("[1]", Luau.Read("test.luau", luau, true).Lua);
+    }
+
+    [Fact]
+    public void EachMethodHasASelfOfItsOwn()
+    {
+        const string Code = """
+            local T = { name = "T" }
+            function T:go() self = self or T local f = function() print(self.name) end f() end
+            function T:say() local f = function() print(self.name) end f() end
+            T.go(nil) T:go() T.say({ name = "U" }) print(#T)
+            """;
+        Assert.Equal("T|T|U|0", Play(Code));
     }
 
     [Fact]
@@ -139,12 +156,15 @@ public sealed class LuauTests
             end
             f(
             )
+            local text = `a {n} \
+              b \z
+              c`
             error("here")
             """;
         var lua = Luau.Read("test.luau", Code, true).Lua;
         Assert.Equal(Code.Split('\n').Length, lua.Split('\n').Length);
         var problem = Assert.Throws<MirrorImaged.LuaException>(() => Play(Code));
-        Assert.StartsWith("test.luau:27: here", problem.Message);
+        Assert.StartsWith("test.luau:30: here", problem.Message);
     }
 
     [Fact]
@@ -165,8 +185,45 @@ public sealed class LuauTests
     [InlineData("local s = 'a", "test.luau:1: a text that never ends")]
     [InlineData("repeat continue until true", "test.luau:1: continue can't be used in a repeat loop here: use while")]
     [InlineData("f() += 1", "test.luau:1: nothing to change here")]
+    [InlineData("if a then break end", "test.luau:1: break is only for loops")]
+    [InlineData("while a do f(function() break end) end", "test.luau:1: break is only for loops")]
+    [InlineData("local function f(a) return ... end", "test.luau:1: ... is not known here: use a local")]
+    [InlineData("function T.goto() end", "test.luau:1: goto is a word of Lua: use another")]
+    [InlineData("local x = 0b12", "test.luau:1: 0b12 is not a number")]
+    [InlineData("local x = 0b", "test.luau:1: 0b is not a number")]
+    [InlineData("local K_ = 3", "test.luau:1: K_ is a name that mw uses itself: use another")]
     public void AMistakeIsToldWithItsLine(string luau, string told) =>
         Assert.Equal(told, Assert.Throws<CodeError>(() => Luau.Read("test.luau", luau)).Message);
+
+    // A file may be saved at any moment, and nothing but a mistake with its line may come of it.
+    [Fact]
+    public void AFileThatIsCutOffAnywhereIsReadOrToldOf()
+    {
+        const string Code = """
+            export type T = { x: number, [string]: (a: T?, ...any) -> <U>(U) } & typeof(f(1))
+            local a: Map<string, T>, b = { x = 1, [2] = 3; f() } :: any, 0b101
+            function T.go<U>(self: T, ...: U): (number, ...U) t.hp = `a {b} \{ \u{41}` return 1 end
+            function T:go() self.x += if a then 1 elseif b then 2 else 3 return end
+            local function f(n) for i = 1, n do if i > 2 then continue else break end end end
+            for k, v in pairs(t) do repeat t[k] ..= "\z  x" until not v t:f 'a' (f)[1] = nil end
+            @native while #a > 1e3 do local s = [==[ a ]==] --[[ b ]] a, b.c = -1 ^ 2, 0xFF end
+            """;
+        var words = Code.Split(' ');
+        var cut = Enumerable.Range(0, Code.Length).Select(n => Code[..n])
+            .Concat(Enumerable.Range(0, Code.Length).Select(n => Code[n..]))
+            .Concat(words.Select((_, i) => string.Join(' ', words.Where((_, at) => at != i))));
+        foreach (var code in cut)
+        {
+            try
+            {
+                Luau.Read("test.luau", code, true);
+            }
+            catch (CodeError)
+            {
+                // it is told
+            }
+        }
+    }
 
     [Fact]
     public void WhatAFileDefinesIsDeclared()
@@ -203,6 +260,9 @@ public sealed class LuauTests
     [InlineData("a.b.c()", "")]
     [InlineData("a:b()", "")]
     [InlineData("print(a())", "print")]
+    [InlineData("local a = b local function f(a) a() end", "")]
+    [InlineData("local function each(l) end each(1)", "")]
+    [InlineData("each(f)", "each")]
     public void ACallThatIsAWholeStatementIsKnown(string code, string called)
     {
         var lone = Luau.Read("test.luau", code).Lone;
@@ -234,7 +294,9 @@ public sealed class LuauTests
         "                                          ^      ^  ^")]
     [InlineData("local function f(): number if a then return 1 end return 2 end", "")]
     [InlineData("local t = { a = 1 } t.a, t.b = 'x', 2 t[1] = 3",
-        "                               ^    ^        ^")]
+        "                               ^    ^   ^    ^")]
+    [InlineData("local l, t: T = {}, {} table.insert(l, 1) table.insert(t, 1) print(l[1], t[1])",
+        "                                    ^  ^                             ^")]
     [InlineData("local t: T, u = { a = 1 }, 5 t.a = 2 u = 6", "")]
     [InlineData("local function f(a: T, b) a.x = 1 b.x = 1 end", "                                        ^")]
     public void WhatTheCheckerComparesWithAGuessIsKnown(string code, string places) =>
