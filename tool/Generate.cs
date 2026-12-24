@@ -38,11 +38,11 @@ public static partial class Generate
         |DisplayCineFilter|ShowInterface|ClearTextMessages|DisplayText\w+|DisplayTimedText\w+
         |PingMinimap\w*|StartSound\w*|StopSound|SetSound\w+|PlayMusic\w*|StopMusic|ResumeMusic
         |SetMusic\w+|SetMapMusic|ClearMapMusic|PlayThematicMusic\w*|EndThematicMusic
-        |SetThematicMusic\w+|VolumeGroup\w+|Preload\w*|BlzFrame(Set|Clear|Click|Cage)\w+
+        |SetThematicMusic\w+|VolumeGroup\w+|Preload\w*|BlzFrame(Set|Clear|Click|Cage)\w*
         |BlzSetAbility(Tooltip|ExtendedTooltip|Icon|ActivatedTooltip|ActivatedExtendedTooltip
         |ActivatedIcon|ResearchTooltip|ResearchExtendedTooltip|PosX|PosY)
         |BlzEnableCursor|BlzSetMousePos|BlzShowTerrain|BlzShowSkyBox|BlzHideOriginFrames
-        |BlzEnableUIAutoPosition|SelectUnit|ClearSelection|GroupEnum\w+|GroupClear)$
+        |BlzEnableUIAutoPosition|SelectUnit|ClearSelection|GroupEnum\w+|GroupClear|SetTextTag\w+)$
         """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Own();
 

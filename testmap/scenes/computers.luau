@@ -36,6 +36,14 @@ scene("only: one player's camera", function()
   check("mine moves, and his does not move mine", math.abs(x - 300) < 1, x)
 end)
 
+scene("only: a text on the map that one player sees", function()
+  local tag = own(CreateTextTag(), DestroyTextTag)
+  SetTextTagText(tag, "for you", 0.023)
+  SetTextTagVisibility(tag, false)
+  only(me, function() SetTextTagVisibility(tag, true) end)
+  check("nothing refuses it", #errors() == 0)
+end)
+
 scene("ask: long, empty and from one who isn't there", function()
   local parts: {string} = {}
   for i = 1, 300 do parts[i] = i .. (if i % 7 == 0 then '\n"\\ ' else ", ") end
