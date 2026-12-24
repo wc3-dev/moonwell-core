@@ -237,6 +237,25 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     }
 
     [Fact]
+    public void AGameLoadedFromASaveIsGivenAllThatChanged()
+    {
+        var map = Repository.Map(("code/main.luau", ""), ("code/a.luau", ""), ("code/b.luau", ""));
+        using var sources = new Sources(map, Repository.Names);
+        sources.Look();
+        sources.Opened();
+        IEnumerable<string> After(string file, bool loaded)
+        {
+            File.WriteAllText(Path.Combine(map.Folder, file), "return 5");
+            sources.Look();
+            return sources.Take(loaded).Keys.Order();
+        }
+
+        Assert.Equal(["code/a.luau"], After("code/a.luau", false));
+        Assert.Equal(["code/a.luau", "code/b.luau"], After("code/b.luau", true));
+        Directory.Delete(map.Folder, true);
+    }
+
+    [Fact]
     public void AMapHasAMain()
     {
         var map = Repository.Map();

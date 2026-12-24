@@ -29,7 +29,8 @@ public sealed class Sources(Project project, Names names) : IDisposable
 
     private readonly SortedDictionary<string, Source> _all = new(StringComparer.Ordinal);
     private HashSet<string> _unseen = []; // files known from before that this look has not found
-    private readonly HashSet<string> _waiting = []; // changed since Take
+    private HashSet<string> _waiting = []; // changed since Take
+    private HashSet<string> _given = []; // by Take, since the map was opened
     private readonly HashSet<string> _unchecked = []; // changed since Problems
     private readonly List<string> _gone = []; // files that the checker still knows
     private Checker? _checker;
@@ -153,13 +154,21 @@ public sealed class Sources(Project project, Names names) : IDisposable
         return changed || _unseen.Count > 0;
     }
 
-    /// <summary>The Lua of what has changed since the last time. Null: the file is gone.</summary>
-    public Dictionary<string, string?> Take()
+    /// <summary>
+    /// The Lua of what has changed since the last time, or since the map was opened. Null: the file
+    /// is gone.
+    /// </summary>
+    public Dictionary<string, string?> Take(bool all = false)
     {
+        if (all) _waiting.UnionWith(_given);
         var taken = _waiting.ToDictionary(f => f, f => _all.GetValueOrDefault(f)?.Read!.Lua);
+        _given.UnionWith(_waiting);
         _waiting.Clear();
         return taken;
     }
+
+    /// <summary>Notes that a map is opened with all files as they are now.</summary>
+    public void Opened() => (_waiting, _given) = ([], []);
 
     /// <summary>
     /// What is wrong with the files, as file:line: message. In a very large map it can take seconds

@@ -24,11 +24,12 @@ local function write(): ()
 end
 
 -- A loaded game has the numbers of when it was saved, and the game reads no file twice. So both
--- sides go on with new ones.
+-- sides go on with new ones. The tool is told the old one too: what it asked since is forgotten.
 local function loaded(): ()
+  local was = asked
   asked = os.time() % 10000000
   said, lines = asked, { "loaded" }
-  put("loaded", tostring(asked))
+  put("loaded", `{asked} {was}`)
 end
 
 local function read(): ()

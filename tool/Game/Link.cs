@@ -13,6 +13,7 @@ public sealed partial class Link
     private readonly string _folder = Path.Combine(Paths.Documents, "CustomMapData", "mw");
     private readonly List<string> _kept = [];
     private int _asked, _heard = 1;
+    private (int From, int To) _lost;
 
     public Link()
     {
@@ -32,6 +33,14 @@ public sealed partial class Link
 
     /// <summary>When the map last said anything.</summary>
     public Stopwatch Silent { get; } = Stopwatch.StartNew();
+
+    /// <summary>
+    /// Whether a saved game was loaded, in which all is as it was then. Whoever sees to it says no.
+    /// </summary>
+    public bool Loaded { get; set; }
+
+    /// <summary>Whether the loaded game was saved before a question, and won't answer it.</summary>
+    public bool Lost(int id) => id >= _lost.From && id < _lost.To;
 
     /// <summary>Plays Lua in the map: <c>$ID</c> in it is this question's number.</summary>
     public int Ask(string lua)
@@ -69,7 +78,12 @@ public sealed partial class Link
     {
         var lines = _kept.ToList();
         _kept.Clear();
-        if (int.TryParse(Read("loaded"), out var number)) (_asked, _heard) = (number - 1, number);
+        if (Read("loaded")?.Split(' ') is [var next, var was])
+        {
+            _lost = (int.Parse(was), int.Parse(next));
+            (_asked, _heard, Loaded) = (_lost.To - 1, _lost.To, true);
+        }
+
         for (; ; _heard++)
         {
             if (Read($"out-{_heard}") is not { } text) return lines;

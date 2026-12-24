@@ -8,6 +8,7 @@ namespace Mw;
 public sealed class Session : IDisposable
 {
     public const string Reopen = " has changed: `mw play` opens the game again with it";
+    private const string Lost = "a saved game was loaded before it answered";
 
     private readonly Project _project;
     private readonly Names _names = new(AppContext.BaseDirectory);
@@ -51,7 +52,7 @@ public sealed class Session : IDisposable
     {
         if (!Check()) return false;
         _game?.Dispose();
-        _sources.Take();
+        _sources.Opened();
         _told.Clear();
         _game = new Warcraft(f => _build.Write(f, main ? Kind.Played : Kind.Waiting), look, Say);
         if (!main) return true;
@@ -108,6 +109,7 @@ public sealed class Session : IDisposable
             }
 
             if (answer != null || enough?.Invoke() == true) return answer ?? "";
+            if (link.Lost(id)) return Lost;
             var silent = link.Silent.Elapsed.TotalSeconds;
             if (Open && silent > 40) throw new Problem("the game no longer goes on");
             if (silent > 12 && !paused)
@@ -124,8 +126,9 @@ public sealed class Session : IDisposable
     // The Lua that gives the open map the files that have changed.
     private string Changed()
     {
-        var files = _sources.Take().Select(
+        var files = _sources.Take(Game.Link.Loaded).Select(
             f => $"['{f.Key}'] = {(f.Value == null ? "false" : Build.Quote(f.Value))}");
+        Game.Link.Loaded = false;
         return $"mw.put {{{string.Join(", ", files)}}} ";
     }
 
@@ -139,7 +142,8 @@ public sealed class Session : IDisposable
             return;
         }
 
-        var took = Ask(Changed() + "mw.play($ID)");
+        string took;
+        do took = Ask(Changed() + "mw.play($ID)"); while (took == Lost);
         var ms = since.ElapsedMilliseconds;
         Say(took.StartsWith("ERROR") ? took : $"playing {ms} ms after the save");
         Compare();
