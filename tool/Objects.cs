@@ -70,8 +70,10 @@ public static class Objects
             + "\n  as the map's files are loaded without the game, to find its object data");
     }
 
-    // The game's functions, each giving nothing, 0, "" or a thing, and its constants.
-    private static string Empty(string natives)
+    /// <summary>
+    /// The game's functions, each giving nothing, 0, "" or a thing, and its constants.
+    /// </summary>
+    public static string Empty(string natives)
     {
         static string Value(string type) => type switch
         {

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using MirrorImaged.Lua;
 using Mw.Code;
 using War3Net.IO.Mpq;
 using Xunit;
@@ -74,6 +75,49 @@ public sealed class BuildTests
         Assert.Contains("mw.files['@units/init.luau']", units);
         Assert.Contains("mw.files['@world/init.luau']", units);
         Assert.DoesNotContain("mw.files['@places", units);
+    }
+
+    // A function that the game keeps holds the whole map that it is from.
+    [Fact]
+    public void ASaveLeavesNothingInTheGameOfTheMapBefore()
+    {
+        const string Listens = """
+            local died = event("died", EVENT_PLAYER_UNIT_DEATH, function() return 1 end)
+            local typed = event("typed", function() end, function() return 1 end)
+            detach("a", function() died():on(print) end)
+            detach("b", function() typed():wait() end)
+            """;
+        const string Counts = """
+            left, started, saves = {}, {}, 0
+            for make, take in pairs { CreateTimer = "DestroyTimer",
+              CreateTrigger = "DestroyTrigger", Condition = "DestroyCondition" } do
+              left[make] = 0
+              _G[make] = function() left[make] = left[make] + 1 return {} end
+              _G[take] = function() left[make] = left[make] - 1 end
+            end
+            setmetatable(_G, { __index = function(_, name) -- blizzard.j's
+              return name:find("^%u") and function() end or nil
+            end })
+            function TimerStart(_, _, _, act) started[#started + 1] = act end
+            function BlzGetAbilityTooltip() -- the tool's message: that a file was saved
+              saves = saves + 1
+              return saves .. "|local mw = ... mw.play(" .. saves .. ")"
+            end
+            """;
+        using var lua = new LuaState();
+        lua["nothing"] = new LuaHandle("handle", 1, 1, false);
+        lua.Run(Objects.Empty(Repository.Names.Natives), "natives");
+        lua.Run(Counts, "counts");
+        lua.Run(Text(Write(Kind.Played, ("code/a.luau", Listens))["war3map.lua"]), "map");
+        lua.Run("main() started[1]() looks = started[2]", "opens");
+        string Left() => (string)lua.Run("""
+            looks()
+            return left.CreateTimer .. " " .. left.CreateTrigger .. " " .. left.Condition
+            """, "left")[0]!;
+        var first = Left();
+        Assert.Matches("^[1-9]+ [1-9]+ [1-9]+$", first);
+        Assert.Equal([first, first, first], [Left(), Left(), Left()]);
+        Assert.Equal(4, lua.Run("return saves", "saves")[0]);
     }
 
     // What a module gives a map is made as the files are loaded, with the code that the map has.

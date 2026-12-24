@@ -74,6 +74,12 @@ end
 
 ---Hears the game, for as long as the running script lasts.
 function inner.hear(from: Tells, name: string, heard: () -> ()): ()
+  -- Until its condition is destroyed too, the game holds on to all that the function knows: after
+  -- a save that is the whole map as it was before.
+  local tells = own(Condition(function()
+    inner.safely(name, heard)
+    return false :: any
+  end), DestroyCondition)
   local t = own(CreateTrigger(), DestroyTrigger)
   if type(from) == "function" then
     from(t)
@@ -82,10 +88,7 @@ function inner.hear(from: Tells, name: string, heard: () -> ()): ()
       for i = 0, 27 do TriggerRegisterPlayerUnitEvent(t, Player(i), kind, nil) end
     end
   end
-  TriggerAddCondition(t, Condition(function()
-    inner.safely(name, heard)
-    return false :: any
-  end))
+  TriggerAddCondition(t, tells)
 end
 
 local lasting: {Record} = {} -- the events that count when they have happened already
