@@ -46,7 +46,7 @@ public sealed class Warcraft : IDisposable
         _job = new Job(program, $"{options} -loadfile \"{Map}\"", look.Hidden);
         try
         {
-            for (var next = 0.0; !Link.Hear().Contains("open"); Thread.Sleep(20))
+            for (var next = 0.0; !Link.Opened(); Thread.Sleep(20))
             {
                 if (_job.Ended) throw new Problem("the game closed as it started");
                 if (Seconds > 150)

@@ -11,6 +11,7 @@ namespace Mw.Game;
 public sealed partial class Link
 {
     private readonly string _folder = Path.Combine(Paths.Documents, "CustomMapData", "mw");
+    private readonly List<string> _kept = [];
     private int _asked, _heard = 1;
 
     public Link()
@@ -54,10 +55,20 @@ public sealed partial class Link
         return id;
     }
 
+    /// <summary>
+    /// Whether the map has said that it is open. What it says with that is kept for the next look.
+    /// </summary>
+    public bool Opened()
+    {
+        _kept.AddRange(Hear());
+        return _kept.Remove("open");
+    }
+
     /// <summary>The lines that the map has said since the last look.</summary>
     public List<string> Hear()
     {
-        var lines = new List<string>();
+        var lines = _kept.ToList();
+        _kept.Clear();
         if (int.TryParse(Read("loaded"), out var number)) (_asked, _heard) = (number - 1, number);
         for (; ; _heard++)
         {
