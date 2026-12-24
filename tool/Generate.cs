@@ -15,7 +15,8 @@ public static partial class Generate
     // two lists.
     [GeneratedRegex("""
         ^(Blz)?(Get|Is|Has|Count|Convert|StringH|StringL|StringC|SubString|AbilityId|UnitId|UnitHas
-        |UnitAlive|OrderId|Frame(Get|Is)|GroupGet|GroupUnit|Unit(InventorySize|ItemInSlot)|Bitwise)
+        |UnitAlive|OrderId|Frame(Get|Is)|GroupGet|GroupUnit|Unit(InventorySize|ItemInSlot)
+        |Bit(Or|And|Xor))
         |^(Player|I2S|I2R|R2S|R2I|R2SW|S2I|S2R|Deg2Rad|Rad2Deg|Sin|Cos|Tan|Asin|Acos|Atan|Atan2
         |SquareRoot|Pow|MathRound)$
         """, RegexOptions.IgnorePatternWhitespace)]

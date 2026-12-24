@@ -695,7 +695,8 @@ public sealed class Luau
         return value;
     }
 
-    // if a then b else c: `a and b or c` when b is surely something, else a function that is called
+    // if a then b else c: `(a) and b or c` when b is surely something, else a function that is
+    // called
     private Value IfValue()
     {
         var token = _at;
@@ -708,11 +709,11 @@ public sealed class Luau
             Drop();
             while (true)
             {
-                Write(function ? " if" : "");
+                Write(function ? " if" : " (");
                 Expression();
                 if (!Is("then")) throw Wrong($"'then' expected, not {Here}");
                 Drop();
-                Write(function ? " then return (" : " and");
+                Write(function ? " then return (" : ") and");
                 sure &= Expression() == Value.True;
                 Write(function ? ")" : " or");
                 if (Is("else")) break;

@@ -56,6 +56,8 @@ public sealed class LuauTests
     // an if that is a value
     [InlineData("print(if true then 1 else 2, if false then 1 else 2)", "1 2")]
     [InlineData("local a = nil print(if true then a else 2, if true then false else 3)", "nil false")]
+    [InlineData("print(if true or false then 1 else 2, 2 * (if false or false then 1 else 2))", "1 4")]
+    [InlineData("print(if false then 1 elseif false or true then 2 else 3 or 4)", "2")]
     [InlineData("for i = 1, 3 do print(if i == 1 then 'one' elseif i == 2 then nil else i) end", "one|nil|3")]
     [InlineData("local function two() return 1, 2 end print(if true then two() else 3)", "1")]
     [InlineData("local n = 1 n = if n > 0 then n else 2 n += 1 print(n)", "2")]
