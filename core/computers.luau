@@ -18,11 +18,11 @@ function only(player: player, act: () -> ()): ()
 end
 
 local asked, parts = 0, {} :: {[string]: string?}
--- One message holds 255 letters: a longer answer comes in parts, each with how many are left.
+-- One message holds 255 letters: a longer answer comes in parts, each with whether more follow.
 local answer = event("answer", function(t)
   for i = 0, 27 do BlzTriggerRegisterPlayerSyncEvent(t, Player(i), "mw", false) end
 end, function(): (string?, string?)
-  local id, left, text = BlzGetTriggerSyncData():match("^(%d+) (%d+) (.*)$")
+  local id, left, text = BlzGetTriggerSyncData():match("^(%S+) (%d) (.*)$")
   if not id or not text then return nil, nil end
   local whole = (parts[id] or "") .. text
   parts[id] = if left == "0" then nil else whole
@@ -38,13 +38,15 @@ function ask(player: player, see: () -> string): string?
   end
   if gone() then return nil end
   asked += 1
-  local id, text = tostring(asked), nil :: string?
+  local id, text = `{inner.plays}.{asked}`, nil :: string? -- not one of the map as it was before
   if GetLocalPlayer() == player then
     local whole = tostring(alone(see) or "")
-    for left = math.max(0, (#whole - 1) // 200), 0, -1 do
-      BlzSendSyncData("mw", `{id} {left} {whole:sub(1, 200)}`)
-      whole = whole:sub(201)
-    end
+    repeat
+      local cut = 200 -- or less, so that no letter of several bytes is split
+      while cut > 196 and (whole:byte(cut + 1) or 0) // 64 == 2 do cut -= 1 end
+      BlzSendSyncData("mw", `{id} {if #whole > cut then 1 else 0} {whole:sub(1, cut)}`)
+      whole = whole:sub(cut + 1)
+    until whole == ""
   end
   race(function() text = answer(id):wait() end, function() waitUntil(gone) end)
   return text

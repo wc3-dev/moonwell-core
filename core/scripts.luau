@@ -56,6 +56,7 @@ end
 local playing, early = false, {} :: {Script}
 
 local function start(name: string, body: () -> (), parent: Script, stays: boolean): Script
+  if inner.alone then error(`{name}: only one computer would run it`, 2) end
   local s = new(name, parent, stays)
   s.thread, s.over = coroutine.create(body), parent.over
   if s.over then
@@ -164,13 +165,14 @@ function each<T>(members: () -> {T}, every: number?): Each<T>
     return run(name, function()
       local scripts: {[T]: Script}, had: {T}, me = {}, {}, current
       while true do
-        local list, has = members(), {} :: {[T]: Script}
+        local has: {[T]: Script} = {}
+        local list = { table.unpack(members() or error("its list is nil", 0)) } -- it may change
         for _, m in ipairs(list) do has[m] = scripts[m] end
         for _, m in ipairs(had) do if not has[m] then stop(scripts[m]) end end
         for _, m in ipairs(list) do
           has[m] = has[m] or start(name, function() body(m) end, me, true)
         end
-        scripts, had = has, { table.unpack(list) }
+        scripts, had = has, list
         wait(every or 0.1)
       end
     end)
@@ -189,10 +191,11 @@ end
 inner.world, inner.start, inner.resume = world, start, resume
 function inner.current(): Script return current end
 
----Runs a function that the game calls, for the map: the game drops an error without a word.
-function inner.safely(what: string, act: () -> ()): ()
+---Runs a function that the game calls: the game drops an error without a word. It does so for the
+---map, or if it `stays` for the script that had the game call it.
+function inner.safely(what: string, act: () -> (), stays: boolean?): ()
   local before = current
-  current = world
+  if not stays then current = world end
   local ok, problem = pcall(act)
   current = before
   if not ok then inner.report(problem, what) end

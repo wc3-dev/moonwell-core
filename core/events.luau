@@ -68,7 +68,9 @@ end
 
 function Happening.ends(self: any): ()
   local s = inner.current()
-  if past(self) then return stop(s) end
+  if s == inner.world then error("only a script can end", 2) end
+  if past(self) then stop(s) end
+  if s.over and coroutine.isyieldable() then coroutine.yield() end -- it goes no further
   atEnd(self:listen(function() stop(s) end, true))
 end
 
@@ -99,6 +101,7 @@ local lasting: {Record} = {} -- the events that count when they have happened al
 function event<T>(
   name: string, from: Tells?, heard: (() -> (T?, ...any))?, past: ((any) -> T?)?
 ): Event<T>
+  if from and not heard then error(`{name}: a function must give what happened`, 2) end
   local r: Record = { name = name, to = {}, by = {}, start = nil, past = past }
   if past then lasting[#lasting + 1] = r end
   local function made(to: any, by: any): any
@@ -117,11 +120,12 @@ end
 
 ---Tells everyone who listens that it happened, to one thing and by another.
 function happen<T>(event: Event<T>, what: T, to: any, by: any): ()
-  local r = event(RECORD) :: any
+  local r, all = event(RECORD) :: any, {} :: {any}
   for _, list in ipairs { r.to[to] or {}, r.by[by] or {}, r.to[ANY] or {} } do
-    for _, l: any in ipairs { table.unpack(list) } do
-      if not l.gone and (l.by == nil or l.by == by) then l.hear(what) end
-    end
+    for _, l in ipairs(list) do all[#all + 1] = l end -- who comes meanwhile hears the next one
+  end
+  for _, l in ipairs(all) do
+    if not l.gone and (l.by == nil or l.by == by) then l.hear(what) end
   end
 end
 
@@ -129,7 +133,7 @@ end
 function inner.wake(of: any): ()
   for _, r in ipairs(lasting) do
     for _, l in ipairs { table.unpack(r.to[of] or {}) } do
-      local what = if l.once and not l.gone then (r.past :: any)(of) else nil
+      local what = if l.once and not l.gone and l.by == nil then (r.past :: any)(of) else nil
       if what then l.hear(what) end
     end
   end
@@ -138,10 +142,11 @@ end
 ---Runs all the bodies until the first returns, ends the others, and gives its number.
 ---Gives 0 when all of them ended before they returned.
 function race(...: () -> ()): number
-  local first, left, parts = 0, select("#", ...), {} :: {Script}
+  local first, left, parts = 0, 0, {} :: {Script}
   local over = event("race") :: Event<number>
   for i, body in ipairs { ... } do
     if first > 0 then break end
+    left += 1
     parts[i] = run("race " .. i, function()
       atEnd(function()
         left -= 1

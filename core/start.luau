@@ -11,9 +11,14 @@
 --   finished          whether this is the finished map
 --   opened            the object data that the open map holds, by its id, if that can be older
 
--- the core's names that change the game
-local CHANGES = "run detach stop wait waitUntil race each during atEnd own happen give multiply "
-  .. "refresh only ask"
+-- the core's names that change the game, and what they take first
+local CHANGES: {[string]: {string}} = {
+  run = { "string", "function" }, detach = { "string", "function" }, stop = { "table" },
+  wait = { "number" }, waitUntil = { "function" }, race = {}, each = { "function" },
+  during = { "function" }, atEnd = { "function" }, own = {}, happen = { "function" },
+  give = { "value", "table" }, multiply = { "value", "table" }, refresh = {},
+  only = { "userdata", "function" }, ask = { "userdata", "function" },
+}
 -- Lua's own that a map uses as they are
 local LUA = "assert error getmetatable ipairs pcall rawequal rawget rawlen rawset select string "
   .. "table tonumber tostring type utf8"
@@ -29,7 +34,8 @@ return function(setup: any): any
   local raw = _G :: any
   local inner: any, core: any, names: any, known: any = {}, {}, {}, {}
   inner.tell, inner.errors = setup.tell, {}
-  inner.finished, inner.opened = setup.finished == true, setup.opened
+  setup.plays = (setup.plays or 0) + 1 -- a save of a file plays the map anew
+  inner.finished, inner.opened, inner.plays = setup.finished == true, setup.opened, setup.plays
   function inner.report(problem: any, where: string): ()
     inner.errors[#inner.errors + 1] = `{problem} (in {where})`
     setup.tell("ERROR " .. inner.errors[#inner.errors])
@@ -47,16 +53,22 @@ return function(setup: any): any
   local function wrong(problem: string): ()
     for level = 4, 12 do -- pcall counts as one
       local _, place = pcall(error, "", level)
-      if place ~= "" and place:sub(1, 1) ~= "@" then error(problem, level - 1) end
+      if place:find("^[^@]") and not place:find("^core/") then error(problem, level - 1) end
     end
     error(problem, 3)
   end
 
-  local function guard(name: string, act: any, kind: string, native: boolean?): any
+  -- `takes` says what one of the core's own is given. The game's see to that themselves.
+  local function guard(name: string, act: any, kind: string, takes: {string}?): any
     local refused = if WHY[kind] then kind == "changes" else nil
     return function(...)
       if inner.alone == refused then wrong(name .. WHY[kind]) end
-      if not native then return act(...) end
+      for i, due in ipairs(takes or {}) do
+        local got = type((select(i, ...)))
+        local well = got == due or (due == "value" and got ~= "nil")
+        if not well then wrong(`{name}: {due} expected, got {got}`) end
+      end
+      if takes then return act(...) end
       local ok, value = pcall(act, ...)
       if not ok then wrong((tostring(value):gsub("'%?'", `'{name}'`, 1))) end
       return value
@@ -67,17 +79,18 @@ return function(setup: any): any
   for name in LUA:gmatch("%S+") do names[name] = raw[name] end
   for _, kind in ipairs { "changes", "own", "private" } do
     for name in setup.natives[kind]:gmatch("%S+") do
-      if raw[name] then names[name] = guard(name, raw[name], kind, true) end
+      if raw[name] then names[name] = guard(name, raw[name], kind) end
     end
   end
   for name, value in next, core do if not known[name] then names[name] = value end end
-  for name in CHANGES:gmatch("%S+") do names[name] = guard(name, core[name], "changes") end
+  for name, takes in next, CHANGES do names[name] = guard(name, core[name], "changes", takes) end
   for name in CALLS:gmatch("%S+") do
+    local call = guard(name, raw[name], "")
     names[name] = function(what, a, b)
       local function safe(act: any): any
-        return if type(act) == "function" then function() inner.safely(name, act) end else act
+        return if type(act) == "function" then function() inner.safely(name, act, true) end else act
       end
-      raw[name](what, safe(a), safe(b))
+      return call(what, safe(a), safe(b))
     end
   end
 

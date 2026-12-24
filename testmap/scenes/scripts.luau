@@ -131,6 +131,23 @@ scene("each: a script for every member, for as long as it is one", function()
   check("they come and go", said == "+a +b -a +c -b -c +a -a", said)
 end)
 
+scene("each: its list may change while its members run", function()
+  local list, log = { "a", "b", "c" }, {} :: {string}
+  each(function() return list end, 0.02):run("member", function(m)
+    table.insert(log, "+" .. m)
+    atEnd(function()
+      table.insert(log, "-" .. m)
+      if m == "b" then table.remove(list) end -- and c goes too
+    end)
+    if m == "a" then table.remove(list, 1) end
+  end)
+  wait(0.1)
+  table.remove(list, 1)
+  wait(0.1)
+  local said = table.concat(log, " ")
+  check("each comes and goes", said == "+a +b +c -a -b -c", said)
+end)
+
 scene("during: again each time that it holds again", function()
   local holds, count, on = false, 0, false
   during(function() return holds end, 0.02):run("while it holds", function()
@@ -255,6 +272,7 @@ end)
 scene("what a file starts as it is loaded begins when all are there", function()
   check("not before", early.first == "all files are loaded", early.first)
   check("at the very start, before anything else plays", early.at == 0, early.at)
+  check("only a script can end with something, not a file", early.refused)
   local s = run("one", function() early.ran = true end)
   check("and from then on at once", early.ran and s.over)
 end)

@@ -72,6 +72,38 @@ scene("what the game changes meanwhile stays", function()
   check("and are left", close(BlzGetUnitArmor(a), BlzGetUnitArmor(b)), BlzGetUnitArmor(a))
 end)
 
+scene("what is given in a group's function goes with the script", function()
+  local u, group = plain.unit("hfoo", Player(0), 0, 0), own(CreateGroup(), DestroyGroup)
+  local was = BlzGetUnitArmor(u)
+  GroupAddUnit(group, u)
+  run("a while", function()
+    ForGroup(group, function() give(GetEnumUnit(), plain.armor, 5) end)
+    check("he has it", close(BlzGetUnitArmor(u), was + 5), BlzGetUnitArmor(u))
+    wait(0.1)
+  end)
+  wait(0.2)
+  check("and it is gone", close(BlzGetUnitArmor(u), was), BlzGetUnitArmor(u))
+end)
+
+scene("a wrong value is refused and spoils nothing", function()
+  local u, nothing = plain.unit("Hpal", Player(0), 0, 0), nil :: any
+  local was = BlzGetUnitArmor(u)
+  local ok, why = pcall(function() give(u, plain.armor, nothing) end)
+  local told = tostring(why):find("^scenes/changes.luau:%d+: armor takes a number, not nil")
+  check("with its line", not ok and told ~= nil, why)
+  -- the game takes no fraction here: that one fails as it is written
+  local life: Stat<unit, number> = {
+    name = "whole life", base = 0, read = BlzGetUnitMaxHP, write = BlzSetUnitMaxHP,
+  }
+  local most = BlzGetUnitMaxHP(u)
+  run("fails", function() give(u, life, 0.5) end)
+  check("that is told", #errors() > 0)
+  give(u, plain.armor, 2)
+  give(u, life, 10)
+  check("the next ones count", close(BlzGetUnitArmor(u), was + 2), BlzGetUnitArmor(u))
+  check("both", BlzGetUnitMaxHP(u) == most + 10, BlzGetUnitMaxHP(u))
+end)
+
 scene("refresh writes again what the game has dropped", function()
   local kept: {[string]: number}, depth = { he = 10 }, 0
   local read: Stat<string, number> = {

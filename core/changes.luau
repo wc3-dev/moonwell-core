@@ -28,18 +28,17 @@ local function settle(o: any, s: Stat<any, any>, h: Held): ()
   local moved = false
   if s.read then -- what the game changed meanwhile, such as a new level's armor, stays
     local here = s.read(o)
-    if type(here) == "number" then
-      if math.abs(here - h.seen) > 0.05 then moved, h.base = true, h.base + here - h.seen end
-    elseif here ~= h.seen then
-      moved, h.base = true, here
-    end
+    moved = here ~= h.seen
+    if moved then h.base = if type(here) == "number" then h.base + here - h.seen else here end
+    h.seen = here
   end
-  local value = total(h)
-  if s.write and (moved or value ~= h.wrote) then
-    s.write(o, value)
-    h.wrote = value
-  end
-  if s.read then h.seen = s.read(o) end
+  local value, was, seen = total(h), h.wrote, h.seen
+  if not s.write or not (moved or value ~= was) then return end
+  h.wrote, h.seen = value, value
+  local ok, problem = pcall(s.write, o, value)
+  if not ok then h.wrote, h.seen = was, seen error(problem, 0) end
+  -- a script may have changed it again as it was written, and that saw to the rest
+  if s.read and h.wrote == value then h.seen = s.read(o) end
 end
 
 local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (any) -> ()
@@ -49,6 +48,11 @@ local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (an
       error(`two numbers are called {s.name}: write one, and require it`, 2)
     end
   end
+  local kind = if times then "number" else type(s.base)
+  local function check(new: any): ()
+    if type(new) ~= kind then error(`{s.name} takes a {kind}, not {new}`, 3) end
+  end
+  check(value)
   local stats = held[o] or {}
   held[o] = stats
   local h = stats[s]
@@ -59,14 +63,16 @@ local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (an
   end
   local mine = { value = value, times = times }
   h.claims[#h.claims + 1] = mine
-  settle(o, s, h)
   atEnd(function()
     inner.forget(h.claims, mine)
     settle(o, s, h)
     if #h.claims == 0 then stats[s] = nil end
     if next(stats) == nil then held[o] = nil end
   end)
+  settle(o, s, h)
   return function(now)
+    if inner.alone then error(`{s.name}: only one computer would change it`, 2) end
+    check(now)
     mine.value = now
     if stats[s] == h then settle(o, s, h) end
   end

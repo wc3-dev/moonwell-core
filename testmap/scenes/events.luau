@@ -116,6 +116,27 @@ scene("one that has happened already is not waited for", function()
   check("and who would end with it ends", late.over)
 end)
 
+scene("refresh wakes nobody who waits for a certain killer", function()
+  local fallen: {[string]: boolean}, woken = {}, {} :: {string}
+  local falls = event("falls", nil, nil, function(who: string): boolean?
+    return fallen[who]
+  end)
+  run("by her", function() falls("he", "she"):wait() table.insert(woken, "by her") end)
+  run("by any", function() falls("he"):wait() table.insert(woken, "by any") end)
+  fallen.he = true
+  refresh("he")
+  check("only who waits for any", table.concat(woken, ", ") == "by any", table.concat(woken, ", "))
+end)
+
+scene("a script that ends itself goes no further", function()
+  local done, on = event("done", nil, nil, function() return true end), false
+  run("ends", function()
+    done("it"):ends()
+    on = true
+  end)
+  check("not a line", not on)
+end)
+
 scene("five hundred things are listened to", function()
   local told, heard = event("told") :: Event<number>, 0
   for i = 1, 500 do told(i):on(function(n) heard += n end) end
