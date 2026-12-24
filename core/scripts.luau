@@ -28,9 +28,9 @@ end
 
 -- What a script starts in the moment that it ends never gets to do much. That is told once.
 local noted: {[string]: boolean} = {}
-local function note(child: any): ()
-  local name = if type(child) == "table" and child.began == tick then path(child) else nil
-  if not name or noted[name] or world.over then return end
+local function note(child: Script): ()
+  local name = path(child)
+  if child.began ~= tick or noted[name] or world.over then return end
   noted[name] = true
   inner.tell(`NOTE {name} ended as it began, since the script that started it was over: `
     .. "let that one wait, or use detach")
@@ -45,7 +45,9 @@ local function resume(s: Script, value: any): ()
     inner.report(problem, path(s))
     stop(s)
   elseif coroutine.status(s.thread :: thread) == "dead" and not s.stays then
-    for _, child in ipairs(s.made) do note(child) end
+    for _, child in ipairs(s.made) do -- one that is over already ended by itself
+      if type(child) == "table" and not child.over then note(child) end
+    end
     stop(s)
   end
 end
