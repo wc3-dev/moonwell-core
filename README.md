@@ -28,6 +28,8 @@ scripts: what one makes or changes belongs to it and is gone when it ends.
 It needs Windows, Warcraft III: Reforged 3.0.1, the .NET 10 SDK and Node.js.
 
 ```
+git clone https://github.com/wc3-dev/moonwell-core
+cd moonwell-core
 dotnet build tool -c Release
 tool\bin\Release\net10.0\mw new mymap
 cd mymap
@@ -51,7 +53,7 @@ the others, and the tool can put new code into a running game only because all o
 **The things in the game are not in it**: units, places, combat, spells, items, panels, movement.
 Each is a module, a folder of code that a map brings in by its name. The core knows none of them,
 and they are written with its words and the game's own functions, as your map is. The first seven
-are in a repository of their own, `moonwell-modules`.
+are in [moonwell-modules](https://github.com/wc3-dev/moonwell-modules).
 
 So one question says where something belongs: is it a way for code to live, or a thing in the game?
 The tests hold the core to these 21 names and to 550 lines of code.

@@ -198,7 +198,8 @@ graphics and other things in memory, and compares all units and items twice a se
 
 A module brings one kind of thing into your map: units, spells, panels. It is a folder with an
 `init.luau` that returns what the module offers, written like your own code: with the core's words
-and the game's. So it can be read, changed, replaced or left out.
+and the game's. So it can be read, changed, replaced or left out. The first seven are in
+[moonwell-modules](https://github.com/wc3-dev/moonwell-modules), with a page for each.
 
 Put the folder into `modules/`, or name another place in `mw.json`: `"modules": "../modules"`. Then
 any file can have it, by its name after an `@`:
