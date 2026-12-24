@@ -73,7 +73,17 @@ public static class Pipe
     }
 
     /// <summary>Whether <c>mw play</c> holds a game open on this map.</summary>
-    public static bool Open(string folder) => File.Exists(@"\\.\pipe\" + Name(folder));
+    public static bool Open(string folder)
+    {
+        // The pipes are listed, since to ask for this one would join it. After each request it is
+        // gone for a moment.
+        for (var i = 0; i < 10; i++, Thread.Sleep(5))
+        {
+            if (Directory.EnumerateFiles(@"\\.\pipe\", Name(folder)).Any()) return true;
+        }
+
+        return false;
+    }
 
     /// <summary>Asks the open game for something. Says whether that went well.</summary>
     public static bool Ask(string folder, string[] asked, Action<string> say)
