@@ -51,6 +51,11 @@ public sealed class Project
                 + $"Read what changed, then set \"core\" to \"{Version}\" in mw.json");
         }
 
+        if (!File.Exists(Path.Combine(Core, "start.luau")))
+        {
+            throw new Problem($"mw.json: there is no core in {Core}");
+        }
+
         if (!File.Exists(Path.Combine(Map, "war3map.lua")))
         {
             throw new Problem(

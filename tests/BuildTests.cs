@@ -49,6 +49,14 @@ public sealed class BuildTests
     private static string Text(byte[] bytes) => Encoding.Latin1.GetString(bytes);
 
     [Fact]
+    public void ACoreThatIsNotThereIsTold()
+    {
+        var problem = Assert.Throws<Problem>(() =>
+            Repository.Map(("mw.json", """{ "core": "./nowhere" }""")));
+        Assert.StartsWith("mw.json: there is no core in ", problem.Message);
+    }
+
+    [Fact]
     public void AFinishedMapHasTheCodeAndNothingOfTheTool()
     {
         var scene = ("scenes/a.luau", "scene('a', function() end)");
