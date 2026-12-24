@@ -138,8 +138,9 @@ print(get(player, income))              -- what it is now, with all changes
 
 One whose `base` is `true` or `false` is on while any script gives it `true`. With `write` it is a
 number that the game keeps, and with `read` one that the game changes by itself too: what it adds,
-such as armor by a new level, stays. Write it in one file and `require` it: two that write under the
-same name are refused.
+such as armor by a new level, stays, and within 0.1 seconds is multiplied too. What a spell of the
+game's has turned on as well goes off when both are over. Write such a number in one file and
+`require` it: two that write under the same name are refused.
 
 ```lua
 local armor: Stat<unit, number> = {

@@ -1,5 +1,5 @@
 -- Numbers that scripts give and multiply.
-local plain = require "plain"
+local plain, types = require "plain", require "types"
 
 local function close(a: number, b: number, by: number?): boolean
   return math.abs(a - b) <= (by or 0.05)
@@ -70,6 +70,40 @@ scene("what the game changes meanwhile stays", function()
   end)
   wait(0.4)
   check("and are left", close(BlzGetUnitArmor(a), BlzGetUnitArmor(b)), BlzGetUnitArmor(a))
+end)
+
+scene("what the game changes counts under what is multiplied", function()
+  local a, b = plain.unit("Hpal", Player(0), 0, 0), plain.unit("Hpal", Player(0), 0, 300)
+  run("a while", function()
+    multiply(a, plain.armor, 2)
+    wait(0.1)
+    for _, hero in ipairs { a, b } do SetHeroLevel(hero, 8, false) end
+    wait(0.12)
+    local has, due = BlzGetUnitArmor(a), 2 * BlzGetUnitArmor(b)
+    check("the levels too", close(has, due), `{has}, not {due}`)
+  end)
+  wait(0.4)
+  check("and are left", close(BlzGetUnitArmor(a), BlzGetUnitArmor(b)), BlzGetUnitArmor(a))
+end)
+
+scene("what the game has on too goes off with neither, and not later either", function()
+  local safe: Stat<unit, boolean> = {
+    name = "safe", base = false, read = BlzIsUnitInvulnerable, write = SetUnitInvulnerable,
+  }
+  local hero = plain.unit("Hpal", Player(0), 0, 0)
+  UnitAddAbility(hero, FourCC(types.shield.id))
+  wait(0.1)
+  check("he takes the order", IssueImmediateOrder(hero, "divineshield"))
+  wait(0.5)
+  check("the game's own shield is on", BlzIsUnitInvulnerable(hero))
+  local s = run("a while", function()
+    give(hero, safe, true)
+    wait(99)
+  end)
+  wait(1.5) -- it lasts a second
+  check("he is safe without it", BlzIsUnitInvulnerable(hero))
+  stop(s)
+  check("until that ends too", not BlzIsUnitInvulnerable(hero))
 end)
 
 scene("what is given in a group's function goes with the script", function()

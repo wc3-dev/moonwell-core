@@ -7,75 +7,84 @@ export type Stat<O, T> = {
 }
 type Claim = { value: any, times: boolean }
 -- `base` is the game's own part, `wrote` what was written last, `seen` what it then read as
-type Held = { base: any, wrote: any, seen: any, claims: {Claim} }
-local held: {[any]: {[any]: Held}} = {}
+type Held = { of: any, stat: Stat<any, any>, base: any, wrote: any, seen: any, claims: {Claim} }
+local held: {[any]: {[any]: Held}}, looked: {Held} = {}, {} -- by thing and number, and in a list
 -- One that the game keeps is written down once: two would each undo what the other writes.
 local named: {[string]: Stat<any, any>}, written: {Stat<any, any>} = {}, {}
 
-local function total(h: Held): any
-  if type(h.base) == "boolean" then
-    for _, c in ipairs(h.claims) do if c.value then return true end end
-    return h.base
+-- What it is with all that is claimed, the game's own part of that, and what the game says now.
+local function total(h: Held): (any, any, any)
+  local base, was, read = h.base, h.seen, h.stat.read
+  local is = if read then read(h.of) else was
+  -- what the game has changed meanwhile, such as a new level's armor, stays
+  if was ~= nil and is ~= was then base = if type(is) == "number" then base + is - was else is end
+  if type(base) == "boolean" then
+    for _, c in ipairs(h.claims) do if c.value then return true, base, is end end
+    return base, base, is
   end
-  local sum, product = h.base, 1
+  local sum, product = base, 1
   for _, c in ipairs(h.claims) do
     if c.times then product *= c.value else sum += c.value end
   end
-  return sum * product
+  return sum * product, base, is
 end
 
-local function settle(o: any, s: Stat<any, any>, h: Held): ()
-  local moved = false
-  if s.read then -- what the game changed meanwhile, such as a new level's armor, stays
-    local here = s.read(o)
-    moved = here ~= h.seen
-    if moved then h.base = if type(here) == "number" then h.base + here - h.seen else here end
-    h.seen = here
-  end
-  local value, was, seen = total(h), h.wrote, h.seen
-  if not s.write or not (moved or value ~= was) then return end
-  h.wrote, h.seen = value, value
-  local ok, problem = pcall(s.write, o, value)
-  if not ok then h.wrote, h.seen = was, seen error(problem, 0) end
+local function settle(h: Held): ()
+  local s, was, seen = h.stat, h.wrote, h.seen
+  local value, base, is = total(h)
+  h.base, h.seen = base, is
+  if not s.write or ((seen == nil or is == seen) and value == was) then return end
+  -- what a spell of the game's has on isn't turned on too: it would stay on after that
+  if s.read and value == is and type(value) == "boolean" then return end
+  h.wrote, h.seen = value, nil
+  local ok, problem = pcall(s.write, h.of, value)
+  if not ok then h.wrote, h.seen = was, is error(problem, 0) end
   -- a script may have changed it again as it was written, and that saw to the rest
-  if s.read and h.wrote == value then h.seen = s.read(o) end
+  if s.read and h.wrote == value then h.seen = s.read(h.of) end
 end
+
+-- The game changes some by itself: a new level's damage counts under what is multiplied, and what a
+-- script turns on stays on when a spell of the game's that did so too is over.
+local function look(): ()
+  local list = looked
+  looked = {}
+  for _, h in ipairs(list) do
+    if #h.claims == 0 or not h.stat.read then continue end
+    local ok, problem = pcall(settle, h)
+    if ok then looked[#looked + 1] = h else inner.report(problem, h.stat.name) end
+  end
+end
+detach("numbers", function() waitUntil(look) end)
 
 local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (any) -> ()
-  if s.write then
-    if not named[s.name] then named[s.name], written[#written + 1] = s, s end
-    if named[s.name] ~= s then
-      error(`two numbers are called {s.name}: write one, and require it`, 2)
-    end
+  if s.write and not named[s.name] then named[s.name], written[#written + 1] = s, s end
+  if s.write and named[s.name] ~= s then
+    error(`two numbers are called {s.name}: write one, and require it`, 2)
   end
-  local kind = if times then "number" else type(s.base)
-  local function check(new: any): ()
-    if type(new) ~= kind then error(`{s.name} takes a {kind}, not {new}`, 3) end
+  held[o] = held[o] or {}
+  local stats, h, mine = held[o], held[o][s], { value = value, times = times }
+  local function change(now: any, up: number?): ()
+    if inner.alone then error(`{s.name}: only one computer would change it`, 2) end
+    local kind = if times then "number" else type(s.base)
+    if type(now) ~= kind then error(`{s.name} takes a {kind}, not {now}`, up or 2) end
+    mine.value = now
+    if h and stats[s] == h then settle(h) end
   end
-  check(value)
-  local stats = held[o] or {}
-  held[o] = stats
-  local h = stats[s]
+  change(value, 3)
   if not h then
     local base = if s.read then s.read(o) else s.base
-    h = { base = base, wrote = base, seen = base, claims = {} }
-    stats[s] = h
+    h = { of = o, stat = s, base = base, wrote = base, seen = base, claims = {} }
+    stats[s], looked[#looked + 1] = h, h
   end
-  local mine = { value = value, times = times }
   h.claims[#h.claims + 1] = mine
   atEnd(function()
     inner.forget(h.claims, mine)
-    settle(o, s, h)
+    settle(h)
     if #h.claims == 0 then stats[s] = nil end
     if next(stats) == nil then held[o] = nil end
   end)
-  settle(o, s, h)
-  return function(now)
-    if inner.alone then error(`{s.name}: only one computer would change it`, 2) end
-    check(now)
-    mine.value = now
-    if stats[s] == h then settle(o, s, h) end
-  end
+  settle(h)
+  return change
 end
 
 ---Adds to a number, or turns something on, for as long as the running script lasts.
@@ -93,10 +102,8 @@ end
 ---What a number is now, with all that scripts give and multiply.
 function get<O, T>(of: O, stat: Stat<O, T>): T
   local h = held[of] and held[of][stat]
-  if not h then return if stat.read then stat.read(of) else stat.base end
-  local value = total(h)
-  if stat.read and type(value) == "number" then value += stat.read(of) :: any - h.seen end
-  return value
+  if h then return (total(h)) end
+  return if stat.read then stat.read(of) else stat.base
 end
 
 ---Looks at a thing again that the game has changed by itself: a unit that has turned into another
@@ -106,8 +113,9 @@ function refresh(thing: any): ()
   for _, s in ipairs(written) do
     local h = held[thing] and held[thing][s]
     if not h then continue end
-    if s.write and not s.read then s.write(thing, s.base) end -- one that counts, as pauses do
-    h.wrote = nil
-    settle(thing, s, h)
+    -- one that counts, as pauses do, goes back first, but not when it is off
+    if s.write and not s.read and h.wrote ~= s.base then s.write(thing, s.base) end
+    h.wrote = if s.read or type(s.base) == "number" then nil else s.base
+    settle(h)
   end
 end

@@ -113,6 +113,11 @@ public sealed class CoreTests
 
         """;
 
+    // Something that the game turns on as well, by itself.
+    private const string Safe = "local own, given = false :: any, false local safe: any = "
+        + "{ name = 'safe', base = false, write = function(_, yes) given = yes end, read = "
+        + "function() if own == nil then error('is it on?') end return own or given end } ";
+
     // Each piece as main.luau, and what it says.
     [Theory]
     // what a function makes that the game calls belongs to the script that is running
@@ -133,6 +138,18 @@ public sealed class CoreTests
     [InlineData("local n, change = 0, nil :: any armor.write = function(_, v) kept.base = v n += 1 if change and n < 40 then change(5) end end change = give(1, armor, 1) n = 0 change(5) print(n, kept.base)", "1 5")]
     // small changes by the game add up
     [InlineData("give(1, armor, 1) for _ = 1, 10 do kept.base += 0.04 run('a', function() give(1, armor, 2) end) end print(('%.2f'):format(kept.base))", "1.40")]
+    // nor does one that shows something else than what was written
+    [InlineData("local shows = 10 local hurt: any = nil hurt = { name = 'hurt', base = 0, read = function() return shows end, write = function(o, v) kept.base = v if v == 15 then give(o, hurt, 1) end end } give(1, hurt, 5) print(kept.base, get(1, hurt))", "16 16")]
+    // what the game changes counts under what is multiplied, at once for get
+    [InlineData("kept.base = 10 run('a', function() multiply(1, armor, 2) kept.base += 5 print(get(1, armor)) wait(0.2) print(kept.base, get(1, armor)) end) wait(0.3) print(kept.base)", "30|30 30|15")]
+    [InlineData("run('a', function() multiply(1, armor, 2) end) print(kept.base)", "0")]
+    // a switch that the game has on too goes off with neither, and is not on for good
+    [InlineData(Safe + "own = true run('a', function() give(1, safe, true) own = false wait(0.2) print(given) end) wait(0.3) print(given)", "true|false")]
+    [InlineData(Safe + "run('a', function() give(1, safe, true) own = true wait(0.2) end) wait(0.3) print(given, own)", "false true")]
+    [InlineData(Safe + "run('a', function() give(1, safe, false) own = true wait(0.2) end) wait(0.3) print(given, own)", "false true")]
+    [InlineData(Safe + "give(1, safe, true) own = nil wait(0.5) own = false print('told once')", "ERROR code/main.luau:4: is it on? (in safe)|told once")]
+    // one that counts, as pauses do, is on once more after refresh, and stays off if it was
+    [InlineData("local depth = 0 local halt: any = { name = 'halt', base = false, write = function(_, yes) depth += if yes then 1 else -1 end } local change = give(1, halt, false) refresh(1) print(depth) change(true) refresh(1) print(depth) change(false) print(depth)", "0|1|0")]
     // what one computer would do alone
     [InlineData("local change = give(1, armor, 1) only(Player(0), function() change(2) end)", "ERROR code/main.luau:4: armor: only one computer would change it (in on one computer)")]
     [InlineData("local all = each(function() return { 1 } end) only(Player(0), function() all:run('e', print) end)", "ERROR code/main.luau:4: e: only one computer would run it (in on one computer)")]

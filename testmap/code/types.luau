@@ -11,6 +11,10 @@ return {
     id = "A000", from = "AHad", name = "Bark", levels = 1, armorBonus_Had1 = 7, areaOfEffect = 300,
     buffs = "B000",
   },
+  shield = object.ability {
+    id = "A001", from = "AHds", name = "Short Shield", levels = 1, heroAbility = false,
+    durationNormal = 1, durationHero = 1, manaCost = 0,
+  },
   barkBuff = object.buff {
     id = "B000", from = "BHad", tooltip = "Bark", tooltipExtended = "Hard skin.",
   },
