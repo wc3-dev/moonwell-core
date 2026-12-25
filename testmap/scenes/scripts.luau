@@ -1,5 +1,5 @@
 -- Scripts: how they begin, wait and end.
-local plain, early = require "plain", require "early"
+local plain, early, hears = require "plain", require "early", require "hears"
 
 local function close(a: number, b: number): boolean return math.abs(a - b) < 0.011 end
 
@@ -257,6 +257,20 @@ scene("what is made as a script ends goes at once", function()
   check("and that ends too", get(u, plain.armor) == was)
 end)
 
+scene("nothing in a script goes on once that is over", function()
+  local done, went = event("done") :: Event<boolean>, 0
+  local s = run("one", function()
+    run("waits", function()
+      done():wait()
+      went += 1
+    end)
+    atEnd(function() happen(done, true) end) -- the newest, so it is taken back first
+    wait(9)
+  end)
+  stop(s)
+  check("also not as it is taken back", went == 0, went)
+end)
+
 scene("race with one function waits for it", function()
   local from = now()
   local one = race(function() wait(0.3) end)
@@ -275,4 +289,5 @@ scene("what a file starts as it is loaded begins when all are there", function()
   check("only a script can end with something, not a file", early.refused)
   local s = run("one", function() early.ran = true end)
   check("and from then on at once", early.ran and s.over)
+  check("a later file hears of what an earlier one did", hears.deaths == 1, hears.deaths)
 end)

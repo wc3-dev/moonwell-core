@@ -26,3 +26,8 @@ declare math: {
   type: (x: any) -> string?,
   ult: (a: number, b: number) -> boolean,
 }
+declare function _tableremove<T>(list: {T}, at: number?): T
+declare function _stringrep(text: string, times: number, between: string?): string
+declare function scene(name: string, body: () -> ()): ()
+declare function check(what: string, holds: any, saw: any): ()
+declare function errors(): {string}

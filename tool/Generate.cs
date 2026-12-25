@@ -30,9 +30,11 @@ public static partial class Generate
         ^(GetLocalPlayer|GetCamera(BoundMin|BoundMax|Field|TargetPosition|EyePosition|Margin)\w*
         |BlzGetLocal\w+|BlzIsLocalClientActive|BlzGetMouse(FocusUnit|ScreenPos.)|BlzGetHUDScale
         |BlzIs(Key|MetaKey|MouseButton)Pressed|BlzPixelToFrame.|BlzFrameToPixel.|SaveGameExists
-        |GetSound(IsPlaying|IsLoading|Duration|FileDuration)|IsMultiboardMinimized|GetHandleId
-        |IsCineFilterDisplayed|SkinManagerGetLocalPath|BlzCameraGetCameraType|GetLocationZ
-        |BlzGetCameraAllows\w+|BlzFrameGet(Text|Value)|BlzGetUnitZ|GetUnitZ)$
+        |GetSound(IsPlaying|IsLoading|Duration|FileDuration)|SkinManagerGetLocalPath|GetHandleId
+        |Is(CineFilter|TimerDialog|Leaderboard|Multiboard)(Displayed|Minimized)|GetLocationZ
+        |BlzCameraGetCameraType|BlzGetCameraAllows\w+|(Blz)?GetUnitZ|BlzGetAbility\w*Tooltip
+        |BlzFrame(IsVisible|Get(Text|TextSizeLimit|Value|Enable|Alpha|Height|Width))
+        |Get(AllyColor|CreepCamp)FilterState)$
         """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Private();
 
@@ -44,9 +46,12 @@ public static partial class Generate
         |DisplayCineFilter|ShowInterface|ClearTextMessages|DisplayText\w+|DisplayTimedText\w+
         |PingMinimap\w*|StartSound\w*|StopSound|SetSound\w+|PlayMusic\w*|StopMusic|ResumeMusic
         |SetMusic\w+|SetMapMusic|ClearMapMusic|PlayThematicMusic\w*|EndThematicMusic
-        |SetThematicMusic\w+|VolumeGroup\w+|Preload\w*|BlzFrame(Set|Clear|Click|Cage)\w*
-        |BlzSetAbility(Tooltip|ExtendedTooltip|Icon|ActivatedTooltip|ActivatedExtendedTooltip
-        |ActivatedIcon|ResearchTooltip|ResearchExtendedTooltip|PosX|PosY)
+        |SetThematicMusic\w+|VolumeGroup\w+|Preload\w*|BlzFrame(Set|Clear|Click|Cage|AddText)\w*
+        |BlzSetAbility(\w*Tooltip|(Activated)?(Icon|Pos[XY]))|(Unit)?AddIndicator|ForceUI\w+
+        |(TimerDialog|Leaderboard|Multiboard)Display|MultiboardMinimize|FlashQuestDialogButton
+        |Enable(UserControl|UserUI|Occlusion|DragSelect|WorldFogBoundary|MinimapFilterButtons)
+        |Set(AllyColor|CreepCamp)FilterState|EnableCameraBlocker|AdjustCameraField
+        |BlzSetHUDScale|BlzCameraSetCameraType|BlzSetCameraAllows\w+
         |BlzEnableCursor|BlzSetMousePos|BlzShowTerrain|BlzShowSkyBox|BlzHideOriginFrames
         |BlzEnableUIAutoPosition|SelectUnit|ClearSelection|GroupEnum\w+|GroupClear|SetTextTag\w+)$
         """, RegexOptions.IgnorePatternWhitespace)]
@@ -79,10 +84,7 @@ public static partial class Generate
     {
         static string Type(string type) => type switch
         {
-            "integer" or "real" => "number",
-            "code" => "(() -> ())?",
-            "nothing" => "()",
-            _ => type,
+            "integer" or "real" => "number", "code" => "(() -> ())?", "nothing" => "()", _ => type,
         };
 
         static string Argument(string argument)

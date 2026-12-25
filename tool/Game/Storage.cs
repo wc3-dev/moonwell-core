@@ -33,10 +33,8 @@ public sealed class Storage
         foreach (var line in Encoding.UTF8.GetString(root!).Split('\n'))
         {
             var parts = line.TrimEnd('\r').Split('|');
-            if (parts.Length > 1 && parts[1].Length == 32)
-            {
-                _names.TryAdd(parts[0], Number(Convert.FromHexString(parts[1])));
-            }
+            if (parts is not [var name, { Length: 32 } content, ..]) continue;
+            _names.TryAdd(name, Number(Convert.FromHexString(content)));
         }
     }
 

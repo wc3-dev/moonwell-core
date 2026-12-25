@@ -36,8 +36,10 @@ local function loaded(): ()
 end
 
 local function read(): ()
+  local theirs = BlzGetAbilityTooltip(CARRIER, 0)
   Preloader("mw\\in-" .. asked .. ".txt")
   local number, text = (BlzGetAbilityTooltip(CARRIER, 0) or ""):match("^(%d+)|(.*)$")
+  BlzSetAbilityTooltip(CARRIER, theirs, 0)
   if tonumber(number) ~= asked then return end
   asked += 1
   local ok, problem = pcall(function()
@@ -48,10 +50,23 @@ end
 
 ---- the World Editor's things, as the World Editor placed them ----
 
-local before: any = nil -- what the players had when the map opened
+local before: any = nil -- what there was when the map opened
+
+local function fill(t: any, values: any): any
+  for key in next, t do t[key] = nil end
+  for key, value in next, values do t[key] = value end
+  return t
+end
 
 local function world(): any
-  local w: any = { time = GetFloatGameState(GAME_STATE_TIME_OF_DAY) }
+  local w: any = { all = GetWorldBounds(), trees = {}, variables = {}, arrays = {} }
+  w.time = GetFloatGameState(GAME_STATE_TIME_OF_DAY)
+  EnumDestructablesInRect(w.all, nil, function() w.trees[GetEnumDestructable()] = true end)
+  for name: any, value in next, _G :: any do
+    if not tostring(name):find("^udg_") then continue end
+    w.variables[name] = value
+    if type(value) == "table" then w.arrays[value] = fill({}, value) end
+  end
   for i = 0, 27 do
     w[i] = {}
     for _, state in ipairs { PLAYER_STATE_RESOURCE_GOLD, PLAYER_STATE_RESOURCE_LUMBER } do
@@ -70,14 +85,18 @@ local function putBack(): ()
   end
   DestroyGroup(all)
   for _, u in ipairs(units) do RemoveUnit(u) end
-  local everywhere = GetWorldBounds()
-  EnumItemsInRect(everywhere, nil, function() RemoveItem(GetEnumItem()) end)
-  EnumDestructablesInRect(everywhere, nil, function()
+  EnumItemsInRect(before.all, nil, function() RemoveItem(GetEnumItem()) end)
+  EnumDestructablesInRect(before.all, nil, function()
     local d = GetEnumDestructable()
+    if not before.trees[d] then RemoveDestructable(d) return end
     if GetWidgetLife(d) <= 0 then DestructableRestoreLife(d, GetDestructableMaxLife(d), false) end
   end)
-  RemoveRect(everywhere)
   SetFloatGameState(GAME_STATE_TIME_OF_DAY, before.time)
+  for name: any in next, _G :: any do
+    if tostring(name):find("^udg_") then (_G :: any)[name] = nil end
+  end
+  for name, value in next, before.variables do (_G :: any)[name] = value end
+  for array, held in next, before.arrays do fill(array, held) end
   for _, name in ipairs { "CreateAllItems", "CreateAllUnits" } do
     local make: any = rawget(_G, name)
     if make then (make :: any)() end
@@ -86,10 +105,7 @@ end
 
 ---Ends all that plays, and loads the map again as it was when it opened.
 function mw.again(...: string): any
-  if mw.map then
-    mw.map.stop()
-    putBack()
-  end
+  if mw.map then mw.map.stop() putBack() end
   return mw.fresh(...)
 end
 
@@ -100,18 +116,11 @@ function mw.put(files: any): ()
   for file, lua in next, files do mw.files[file] = if lua then lua else nil end
 end
 
-local function timed(id: number, act: () -> ()): ()
-  local began = os.clock()
-  act()
-  mw.answer(id, `{math.floor((os.clock() - began) * 1000)}`)
-end
-
 ---Plays the map from its start.
 function mw.play(id: number): ()
-  timed(id, function()
-    local map = mw.again("code/")
-    map.play("main", mw.load("code/main.luau", map.names))
-  end)
+  local map = mw.again("code/")
+  map.play("main", mw.load("code/main.luau", map.names))
+  mw.answer(id, "plays")
 end
 
 local room = 0 -- for so many more values that tables hold
@@ -133,10 +142,7 @@ function mw.show(value: any, deep: number): string
   local parts = {}
   for key, held in next, value do
     room -= 1
-    if deep > 3 or room < 0 then
-      parts[#parts + 1] = "..."
-      break
-    end
+    if deep > 3 or room < 0 then parts[#parts + 1] = "..." break end
     local name = if type(key) == "string" then key else mw.show(key, deep + 1)
     local shown = mw.show(held, deep + 1)
     parts[#parts + 1] = if key == #parts + 1 then shown else `{name} = {shown}`
@@ -148,7 +154,7 @@ end
 function mw.run(id: number, lua: string): ()
   local map = mw.map
   local act: any = assert(load(lua, "=do", "t", map.names))
-  map.inner.start("do", function()
+  map.doing = map.inner.start("do", function()
     local answer = "stopped"
     map.core.atEnd(function() if answer ~= "" then mw.answer(id, answer) end end)
     local list: any = table.pack(act())
@@ -156,6 +162,12 @@ function mw.run(id: number, lua: string): ()
     answer = ""
     mw.answer(id, `OK {table.concat(list, "\t")}`)
   end, map.inner.world, true)
+end
+
+---Ends that code, when whoever asked for it has gone.
+function mw.quit(id: number): ()
+  mw.map.inner.stop(mw.map.doing)
+  mw.answer(id, "")
 end
 
 function mw.start(): ()

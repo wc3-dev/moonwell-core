@@ -46,4 +46,25 @@ public sealed class SavesTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "b.mdl"), "model");
         Assert.Contains("files/b.mdl", Seen(saves));
     }
+
+    // Another folder that mw.json names from now on is watched, once the file is read again.
+    [Fact]
+    public void WhatMwJsonNamesAnewIsWatched()
+    {
+        using var saves = new Saves(_map);
+        var folder = Path.Combine(_map.Folder, "elsewhere/mine");
+        Directory.CreateDirectory(folder);
+        Seen(saves);
+        Repository.Change(_map, "modules", "elsewhere");
+        Assert.Equal([], Seen(saves));
+        _map.Read();
+        Seen(saves);
+        File.WriteAllText(Path.Combine(folder, "init.luau"), "return 5");
+        Assert.Equal([], Seen(saves));
+        Repository.Change(_map, "modules", "."); // beside mw.json
+        _map.Read();
+        Seen(saves);
+        File.WriteAllText(Path.Combine(_map.Folder, "elsewhere/init.luau"), "return 6");
+        Assert.Equal([], Seen(saves));
+    }
 }

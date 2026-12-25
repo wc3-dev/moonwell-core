@@ -138,6 +138,25 @@ scene("a wrong value is refused and spoils nothing", function()
   check("both", BlzGetUnitMaxHP(u) == most + 10, BlzGetUnitMaxHP(u))
 end)
 
+scene("a value that can't be written is not kept, and the next script's counts", function()
+  local charges: Stat<string, number> = {
+    name = "charges", base = 3,
+    write = function(_, n) if n < 0 then error("no charges below 0", 0) end end,
+  }
+  local change = give("wand", charges, 0)
+  local ok, why = pcall(change, -10)
+  check("it is refused", not ok and why == "no charges below 0", why)
+  check("also at first", not pcall(function() give("wand", charges, -10) end))
+  run("a scroll", function()
+    give("wand", charges, 1)
+    check("the scroll works", get("wand", charges) == 4, get("wand", charges))
+    wait(0.1)
+  end)
+  wait(0.2)
+  check("and then it is as it was", get("wand", charges) == 3, get("wand", charges))
+  check("nobody else is told of it", #errors() == 0)
+end)
+
 scene("refresh writes again what the game has dropped", function()
   local kept: {[string]: number}, depth = { he = 10 }, 0
   local read: Stat<string, number> = {

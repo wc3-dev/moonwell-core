@@ -6,24 +6,16 @@ export type Script = {
 }
 
 local TICK = 0.02
-local tick, ending = 0, 0
-
-local function new(name: string, parent: Script?, stays: boolean): Script
-  return { name = name, parent = parent, stays = stays, made = {}, over = false,
-    thread = nil, turn = 0, began = tick }
-end
-
-local world = new("map", nil, true) -- the whole map: ending it takes everything back
-local current = world
+-- the whole map: ending it takes everything back
+local world: Script = { name = "map", over = false, made = {}, stays = true, turn = 0, began = 0 }
+local current, tick, ending = world, 0, 0
 
 local function path(s: Script): string
   return if s.parent then path(s.parent) .. " > " .. s.name else s.name
 end
 
 function inner.forget(list: {any}, entry: any): ()
-  for i = #list, 1, -1 do
-    if list[i] == entry then table.remove(list, i) return end
-  end
+  for i = #list, 1, -1 do if list[i] == entry then table.remove(list, i) return end end
 end
 
 -- What a script starts in the moment that it ends never gets to do much. That is told once.
@@ -41,39 +33,35 @@ local function resume(s: Script, value: any): ()
   current, ending = s, 0
   local ok, problem = coroutine.resume(s.thread :: thread, value)
   current, ending = before, ends
-  if not ok then
-    inner.report(problem, path(s))
-    stop(s)
-  elseif coroutine.status(s.thread :: thread) == "dead" and not s.stays then
-    for _, child in ipairs(s.made) do -- one that is over already ended by itself
-      if type(child) == "table" and not child.over then note(child) end
-    end
-    stop(s)
+  if not ok then inner.report(problem, path(s)) end
+  if ok and (s.stays or coroutine.status(s.thread :: thread) ~= "dead") then return end
+  for _, child in ipairs(s.made) do -- one that is over already ended by itself
+    if ok and type(child) == "table" and not child.over then note(child) end
   end
+  inner.stop(s)
 end
 
 -- What the map's files start as they are loaded begins when all of them are there.
-local playing, early = false, {} :: {Script}
+local early: {Script} = {}
 
 local function start(name: string, body: () -> (), parent: Script, stays: boolean): Script
   if inner.alone then error(`{name}: only one computer would run it`, 2) end
-  local s = new(name, parent, stays)
-  s.thread, s.over = coroutine.create(body), parent.over
-  if s.over then
-    note(s)
-  else
-    parent.made[#parent.made + 1] = s
-    if playing then resume(s) else early[#early + 1] = s end
-  end
+  local s: Script = { name = name, over = parent.over, parent = parent, made = {}, stays = stays,
+    thread = coroutine.create(body), turn = 0, began = tick }
+  if s.over then note(s) return s end
+  parent.made[#parent.made + 1] = s
+  if inner.playing then resume(s) else early[#early + 1] = s end
   return s
 end
 
----All files of the map are loaded: now it plays.
+---All files of the map are loaded: now it plays. What hears the game begins first: else it would
+---miss what the scripts of the files before it do.
 function inner.begin(): ()
-  playing = true
-  for _, s in ipairs(early) do if not s.over then resume(s) end end
+  inner.playing = true
+  for _, hears in ipairs { true, false } do
+    for _, s in ipairs(early) do if s.stays == hears and not s.over then resume(s) end end
+  end
 end
-function inner.playing(): boolean return playing end
 
 ---Starts a script in the running one. It ends when its body returns, or with that one.
 function run(name: string, body: () -> ()): Script return start(name, body, current, false) end
@@ -81,22 +69,33 @@ function run(name: string, body: () -> ()): Script return start(name, body, curr
 ---Starts a script that belongs to the map and outlives the running one.
 function detach(name: string, body: () -> ()): Script return start(name, body, world, false) end
 
----Ends a script and all it made, the newest first.
-function stop(script: Script): ()
-  if script.over then return end
+-- A script is over with all that it started: none of them goes on while the others are taken back.
+local function over(script: Script): ()
   script.over = true
+  for _, made in ipairs(script.made) do if type(made) == "table" then over(made) end end
+end
+
+---Ends a script and all it made, the newest first. One in another is `marked` as over with that.
+function inner.stop(script: Script, marked: boolean?): ()
+  if script.over and not marked then return end
+  if not marked then over(script) end
   local before = current
   while #script.made > 0 do
     local last = table.remove(script.made)
-    if type(last) == "table" then stop(last) continue end
-    current = script -- so that what is made now goes at once
-    ending += 1
+    if type(last) == "table" then inner.stop(last, true) continue end
+    current, ending = script, ending + 1 -- so that what is made now goes at once
     local ok, problem = pcall(last)
-    ending -= 1
-    current = before
+    current, ending = before, ending - 1
     if not ok then inner.report(problem, path(script) .. ", as it ends") end
   end
   if script.parent and not script.parent.over then inner.forget(script.parent.made, script) end
+end
+
+---Ends a script and all it made. One that ends itself, or one that it belongs to, goes no further.
+function stop(script: Script): ()
+  inner.stop(script)
+  -- as it is taken back, and in a function that the game calls, there is no way out
+  if current.over and ending == 0 and coroutine.isyieldable() then coroutine.yield() end
 end
 
 ---Says what to do when the running script ends.
@@ -129,6 +128,7 @@ function now(): number return tick * TICK end
 
 -- The running script goes to sleep. Whoever wakes it shows that it is still the same sleep.
 function inner.sleep(): Script
+  if inner.alone then error("only one computer would wait", 3) end
   if ending > 0 then error("a script can't wait as it ends", 3) end
   if not coroutine.isyieldable() or current == world then error("only a script can wait", 3) end
   current.turn += 1
@@ -148,11 +148,9 @@ end
 
 ---Waits until `see` gives something, and gives it. Looks every 0.1 seconds, or as often as asked.
 function waitUntil<T>(see: () -> T?, every: number?): T
-  while true do
-    local seen = see()
-    if seen then return seen :: any end
-    wait(every or 0.1)
-  end
+  local seen = see()
+  while not seen do wait(every or 0.1) seen = see() end
+  return seen :: any
 end
 
 export type Each<T> = { run: (self: Each<T>, name: string, body: (T) -> ()) -> Script }
@@ -161,7 +159,7 @@ export type During = { run: (self: During, name: string, body: () -> ()) -> Scri
 ---The members of a list that is looked at again and again. With `:run(name, body)` each of them has
 ---a script of its own, which ends when it is no longer in the list.
 function each<T>(members: () -> {T}, every: number?): Each<T>
-  local function go(_: any, name: string, body: (T) -> ()): Script
+  return { run = function(_: any, name: string, body: (T) -> ()): Script
     return run(name, function()
       local scripts: {[T]: Script}, had: {T}, me = {}, {}, current
       while true do
@@ -169,15 +167,13 @@ function each<T>(members: () -> {T}, every: number?): Each<T>
         local list = { table.unpack(members() or error("its list is nil", 0)) } -- it may change
         for _, m in ipairs(list) do has[m] = scripts[m] end
         for _, m in ipairs(had) do if not has[m] then stop(scripts[m]) end end
-        for _, m in ipairs(list) do
-          has[m] = has[m] or start(name, function() body(m) end, me, true)
-        end
+        local function begin(m: T): Script return start(name, function() body(m) end, me, true) end
+        for _, m in ipairs(list) do has[m] = has[m] or begin(m) end
         scripts, had = has, list
         wait(every or 0.1)
       end
     end)
-  end
-  return { run = go }
+  end }
 end
 
 ---Something that holds or not. With `:run(name, body)` the body runs while it holds, and again each

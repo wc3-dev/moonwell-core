@@ -22,14 +22,22 @@ public sealed class Build(Project project, Sources sources, Names names)
 
     /// <summary>
     /// Finds the object data that the code defines now. What the World Editor's script makes is
-    /// there too, as things that are nothing.
+    /// there too, as things that are nothing, and its variables with their first values.
     /// </summary>
     public List<Thing> Find(bool finished = false)
     {
-        var theirs = Regex.Matches(project.Script, @"(?m)^(gg_\w+)\s*=").Select(m => m.Groups[1])
-            .Select(n => $"{n} = nothing\n");
-        return Objects.Find($"{string.Concat(theirs)}local {Table(finished, true)}"
-            + Load("loops", "boot", "objects"), names);
+        // the variables stand before all functions, in which each line may begin like one of them
+        var top = Regex.Matches(project.Script.Split("\nfunction ")[0], @"(?m)^(gg|udg)_\w+ *=.*");
+        var first = Regex.Match(project.Script,
+            @"(?ms)^function InitGlobals\(\).*?^end(?=\n\n|\nfunction|\n*\z)") + "\nInitGlobals()";
+        return Objects.Find($$"""
+            {{string.Join('\n', top).Replace("= nil", "= nothing")}}
+            -- what is not there is one of Blizzard.j's functions, which give things
+            setmetatable(_G, { __index = function() return CreateGroup end })
+            pcall(load({{Quote(first)}}))
+            setmetatable(_G, nil)
+            local {{Table(finished, true)}}{{Load("loops", "boot", "objects")}}
+            """, names);
     }
 
     /// <summary>Throws what would keep the map from being written.</summary>
@@ -41,16 +49,9 @@ public sealed class Build(Project project, Sources sources, Names names)
         var finished = kind == Kind.Finished;
         Things = Find(finished);
         var files = Objects.Write(project.Map, Things, names);
-        foreach (var (name, path) in Project.Files(project.Map))
-        {
-            files.TryAdd(name, Project.Bytes(path));
-        }
-
-        foreach (var (name, path) in Project.Files(Path.Combine(project.Folder, "files")))
-        {
-            files[name] = Project.Bytes(path);
-        }
-
+        foreach (var f in Project.Files(project.Map)) files.TryAdd(f.Name, Project.Bytes(f.Path));
+        var more = Project.Files(Path.Combine(project.Folder, "files"));
+        foreach (var f in more) files[f.Name] = Project.Bytes(f.Path);
         var own = Table(finished, !finished);
         if (kind == Kind.Played) own += "mw.first = true\n";
         if (!finished) own += Load("link", "scenes", "twin");

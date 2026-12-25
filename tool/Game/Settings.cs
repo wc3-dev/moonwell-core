@@ -20,33 +20,17 @@ public sealed class Settings : IDisposable
     private readonly string _mark = Path.Combine(Mine, "mw.settings"); // while it can't be written
     private readonly List<PosixSignalRegistration> _closed;
 
-    public Settings(Action<string> say)
+    public Settings(Action<string> say, Action<string>? waits)
     {
         Directory.CreateDirectory(Mine);
         var path = Path.Combine(Mine, "War3Preferences.lock");
         var waited = Stopwatch.StartNew();
-        for (var told = false; ; Thread.Sleep(200))
+        for (var told = false; (_lock = Take(path, out var who)!) == null; Thread.Sleep(200))
         {
-            var who = "a Warcraft III that mw did not open";
-            FileStream? held = null;
-            try
-            {
-                held = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
-                if (Process.GetProcessesByName("Warcraft III").Length == 0)
-                {
-                    _lock = held;
-                    break;
-                }
-            }
-            catch (IOException)
-            {
-                who = Holder(path);
-            }
-
-            held?.Dispose();
             if (waited.Elapsed.TotalMinutes > 30) throw new Problem($"{who} is still open");
             if (!told) say($"waiting for {who} to close");
             told = true;
+            waits?.Invoke($"waiting for {who} to close");
         }
 
         _lock.SetLength(0);
@@ -63,19 +47,24 @@ public sealed class Settings : IDisposable
         _file.IsReadOnly = true;
     }
 
-    // Who holds the lock, by its first line.
-    private static string Holder(string path)
+    // The lock, if no other game is open. Else whose that is: by the first line, if it is locked.
+    private static FileStream? Take(string path, out string who)
     {
-        const string Other = "another tool's Warcraft III";
+        who = "a Warcraft III that mw did not open";
         try
         {
-            var line = Project.Text(path).Split('\n')[0];
-            return line.StartsWith(Ours) ? $"the game on {line[Ours.Length..]}" : Other;
+            var held = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+            if (Process.GetProcessesByName("Warcraft III").Length == 0) return held;
+            held.Dispose();
         }
         catch (IOException)
         {
-            return Other;
+            var line = Project.Text(path)?.Split('\n')[0] ?? "";
+            who = line.StartsWith(Ours) ? $"the game on {line[Ours.Length..]}"
+                : "another tool's Warcraft III";
         }
+
+        return null;
     }
 
     private void Free()

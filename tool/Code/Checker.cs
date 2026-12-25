@@ -11,7 +11,9 @@ public sealed record Definition(string Names, string Text);
 public sealed record Module(
     [property: JsonPropertyName("module")] string Name, string Text, string Names);
 
-public sealed record Found(string Module, int Line, int Column, string Message);
+/// <summary>What the checker says of a part of a file. Code: which of its messages it is.</summary>
+public sealed record Found(
+    string Module, int Line, int Column, int EndLine, int EndColumn, string Message, int Code);
 
 /// <summary>
 /// Luau's own type checker. It is a WebAssembly program that Node runs, and stays open, since
@@ -28,7 +30,7 @@ public sealed class Checker : IDisposable
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly Process _node;
-    private Task _last = Task.CompletedTask;
+    private Task<List<Found>> _last = Task.FromResult<List<Found>>([]);
 
     public Checker(string folder)
     {
@@ -60,10 +62,7 @@ public sealed class Checker : IDisposable
     {
         var question = new Question(define ?? [], set ?? [], drop ?? [], check);
         _node.StandardInput.WriteLine(JsonSerializer.Serialize(question, Json));
-        _node.StandardInput.Flush();
-        var answer = Next(_last);
-        _last = answer;
-        return answer;
+        return _last = Next(_last);
     }
 
     private async Task<List<Found>> Next(Task last)

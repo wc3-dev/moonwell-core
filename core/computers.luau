@@ -7,9 +7,8 @@ local function alone(act: () -> any): any
   inner.alone = true
   local ok, value = pcall(act)
   inner.alone = false
-  if ok then return value end
-  inner.report(value, "on one computer")
-  return nil
+  if not ok then inner.report(value, "on one computer") end
+  return if ok then value else nil
 end
 
 ---Does something on one player's computer alone: moves the camera, plays a sound, writes a file.

@@ -7,10 +7,13 @@ using System.Text.Json;
 namespace Mw;
 
 /// <summary>What another terminal asks of the game that <c>mw play</c> holds open.</summary>
-public sealed class Request(string[] asked, StreamWriter to)
+public sealed class Request(string[] asked, StreamWriter to, Task left)
 {
     public string[] Asked => asked;
     public ManualResetEventSlim Done { get; } = new();
+
+    /// <summary>Whether the terminal that asked is there no more.</summary>
+    public bool Gone => left.IsCompleted;
 
     public void Say(string line)
     {
@@ -53,12 +56,15 @@ public static class Pipe
             {
                 try
                 {
-                    using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1);
+                    using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+                        PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                     pipe.WaitForConnection();
                     using var reader = new StreamReader(pipe, leaveOpen: true);
                     var asked = JsonSerializer.Deserialize<string[]>(reader.ReadLine() ?? "null");
                     if (asked == null) continue;
-                    var request = new Request(asked, new StreamWriter(pipe, leaveOpen: true));
+                    // it says no more, so reading on ends when it goes
+                    var request = new Request(
+                        asked, new StreamWriter(pipe, leaveOpen: true), reader.ReadLineAsync());
                     requests.Enqueue(request);
                     request.Done.Wait();
                     pipe.WaitForPipeDrain();
@@ -107,6 +113,6 @@ public static class Pipe
             say(line);
         }
 
-        return asked[0] == "stop";
+        return asked[0] == "stop" ? true : throw new Problem("the open game has closed");
     }
 }

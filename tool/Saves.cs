@@ -2,57 +2,58 @@ using System.Diagnostics;
 
 namespace Mw;
 
-/// <summary>Sees when files of a map are saved.</summary>
+/// <summary>Sees when files of a map are saved, in the folders that its mw.json names.</summary>
 public sealed class Saves : IDisposable
 {
-    private readonly List<FileSystemWatcher> _watchers = [];
-    private readonly List<(string Folder, string? Other)> _later = []; // folders not there yet
+    private readonly Project _project;
+    private readonly Dictionary<string, FileSystemWatcher> _watchers = []; // by what they watch
     private readonly HashSet<string> _other = [];
     private readonly Lock _lock = new();
     private Stopwatch? _first, _last;
 
     public Saves(Project project)
     {
-        Watch(Path.Combine(project.Folder, "code"), null);
-        Watch(Path.Combine(project.Folder, "scenes"), null);
-        if (project.OwnCore) Watch(project.Core, null);
-        Watch(project.Modules, null);
-        Watch(Path.Combine(project.Folder, "files"), "files/");
-        Watch(project.Map, Path.GetFileName(project.Map) + "/");
+        _project = project;
+        Watch(false);
     }
 
-    private void Saw(string? other)
+    // Watches the folders that are there. What is in one that has come since is `news`.
+    private void Watch(bool news)
     {
-        lock (_lock)
+        foreach (var (watched, other) in new[]
         {
-            if (other != null) _other.Add(other);
-            _first ??= Stopwatch.StartNew();
-            _last = Stopwatch.StartNew();
-        }
-    }
+            ("mw.json", null), ("code/*", null), ("scenes/*", null), ("files/*", "files/"),
+            (_project.Core + "/*", null), (_project.Modules + "/*", null),
+            (_project.Map + "/*", Path.GetFileName(_project.Map) + "/"),
+        })
+        {
+            var all = Path.Combine(_project.Folder, watched);
+            var (folder, kind) = (Path.GetDirectoryName(all)!, Path.GetFileName(all));
+            if (_watchers.ContainsKey(all) || !Directory.Exists(folder)) continue;
+            var watcher = _watchers[all] = new FileSystemWatcher(folder, kind);
+            watcher.IncludeSubdirectories = kind == "*";
+            void Seen(object? sender, FileSystemEventArgs? e)
+            {
+                lock (_lock)
+                {
+                    if (other != null) _other.Add(other + e?.Name?.Replace('\\', '/'));
+                    _first ??= Stopwatch.StartNew();
+                    _last = Stopwatch.StartNew();
+                }
+            }
 
-    private void Watch(string folder, string? other)
-    {
-        if (!Directory.Exists(folder))
-        {
-            _later.Add((folder, other));
-            return;
+            watcher.Changed += Seen;
+            watcher.Created += Seen;
+            watcher.Deleted += Seen;
+            watcher.Renamed += Seen;
+            watcher.Error += (_, _) => // too much at once, or it is gone: it is watched anew
+            {
+                lock (_lock) _watchers.Remove(all);
+                watcher.Dispose();
+            };
+            watcher.EnableRaisingEvents = true;
+            if (news) Seen(null, null);
         }
-
-        var watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = true };
-        void Seen(object sender, FileSystemEventArgs e) =>
-            Saw(other == null ? null : other + e.Name?.Replace('\\', '/'));
-        watcher.Changed += Seen;
-        watcher.Created += Seen;
-        watcher.Deleted += Seen;
-        watcher.Renamed += Seen;
-        watcher.Error += (_, _) => // too much at once, or the folder is gone: it is watched anew
-        {
-            lock (_lock) _later.Add((folder, other));
-            watcher.Dispose();
-        };
-        watcher.EnableRaisingEvents = true;
-        _watchers.Add(watcher);
     }
 
     /// <summary>
@@ -63,13 +64,7 @@ public sealed class Saves : IDisposable
     {
         lock (_lock)
         {
-            foreach (var late in _later.FindAll(l => Directory.Exists(l.Folder)))
-            {
-                _later.Remove(late);
-                Watch(late.Folder, late.Other);
-                Saw(late.Other);
-            }
-
+            Watch(true);
             (since, other) = (_first!, []);
             if (_last == null || _last.ElapsedMilliseconds < 10) return false;
             other = [.. _other];
@@ -79,5 +74,8 @@ public sealed class Saves : IDisposable
         }
     }
 
-    public void Dispose() => _watchers.ForEach(w => w.Dispose());
+    public void Dispose()
+    {
+        lock (_lock) foreach (var watcher in _watchers.Values) watcher.Dispose();
+    }
 }

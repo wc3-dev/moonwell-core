@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Mw.Code;
 
 namespace Mw.Tests;
@@ -43,5 +44,14 @@ public static class Repository
             """);
         foreach (var (file, text) in files) File.WriteAllText(Path.Combine(folder, file), text);
         return new Project(folder);
+    }
+
+    /// <summary>Writes another value for a word of a map's mw.json.</summary>
+    public static void Change(Project map, string word, string value)
+    {
+        var file = Path.Combine(map.Folder, "mw.json");
+        var text = Regex.Replace(File.ReadAllText(file), $"\"{word}\": \"[^\"]*\"",
+            $"\"{word}\": \"{value.Replace('\\', '/')}\"");
+        File.WriteAllText(file, text);
     }
 }

@@ -53,7 +53,8 @@ scene("a saved game goes on where it was", function()
   died(grunt):on(function() dead = true end)
   during(function() return dead end):run("mourns", function() chats += 1 end)
   local names: {[any]: string} = {}
-  names[hero], names[grunt], names[me] = "hero", "grunt", "me"
+  local tree = own(CreateDestructable(FourCC("LTlt"), 0, 600, 0, 1, 0), RemoveDestructable)
+  names[hero], names[grunt], names[me], names[tree] = "hero", "grunt", "me", "tree"
 
   local loaded = false
   loads():on(function() loaded = true end)
@@ -86,6 +87,11 @@ scene("a saved game goes on where it was", function()
   local said = table.concat(all, " ")
   check("units are still keys", said == "grunt hero", said)
   check("and so are players", names[GetOwningPlayer(hero)] == "me")
+  local place, trees = own(Rect(-64, 536, 64, 664), RemoveRect), ""
+  EnumDestructablesInRect(place, nil :: any, function()
+    trees ..= names[GetEnumDestructable()] or "?"
+  end)
+  check("and destructables", trees == "tree", trees)
   KillUnit(grunt)
   wait(0.3)
   check("what waited for him hears it", dead and chats == 1)

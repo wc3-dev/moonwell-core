@@ -23,7 +23,7 @@ and line. What `print` writes shows there too.
 |---|---|
 | `mw play` | Opens the game on the map, and plays it again at each save |
 | `mw scene [name]` | Plays the scenes with that in their name or file, or all of them |
-| `mw do "<code>"` | Runs code in the open game and prints what it returns |
+| `mw do "<code>"` | Runs code in the open game and prints what it returns. Ctrl+C ends it |
 | `mw look [file]` | Saves a picture of the open game |
 | `mw twin [scene]` | Plays the first minute, or scenes, as two players and compares |
 | `mw stop` | Closes the game that `mw play` opened |
@@ -44,7 +44,8 @@ open game, or opens a hidden one for itself. One game is open at a time: other m
 
 `require "spells/storm"` gives what `code/spells/storm.luau` returns. First all files in `code/` are
 loaded, also one that nothing requires. Then the map plays: the scripts that they started begin, and
-then `main.luau`, which is a script itself. It can wait, and what it makes stays.
+then `main.luau`, which is a script itself. It can wait, and what it makes stays. Code can use what
+the World Editor has named, such as `gg_rct_Camp`, and read and set its variables: `udg_Score = 5`.
 
 ## Scripts
 
@@ -74,8 +75,8 @@ Let it wait for them, or start them with `detach`.
 |---|---|
 | `run(name, body)` | Starts a script in the running one, which goes on at once. Gives the script |
 | `detach(name, body)` | The same, but it belongs to the map and outlives the running one |
-| `stop(script)` | Ends a script. `script.over` tells if it has ended |
-| `wait(seconds)` | Waits. The shortest wait is 0.02 seconds. `wait(math.huge)` is for ever |
+| `stop(script)` | Ends a script, also the running one. `script.over` tells if it has ended |
+| `wait(seconds)` | Waits, rounded up to steps of 0.02 seconds. `wait(math.huge)` is for ever |
 | `waitUntil(see, every?)` | Waits until `see()` gives something, and gives it |
 | `race(body, body, ...)` | Runs them until the first returns, ends the rest, gives its number |
 | `each(members, every?):run(name, body)` | Runs `body(member)` for each member of a list |
@@ -150,7 +151,8 @@ local halted: Stat<unit, boolean> = { name = "halted", base = false, write = Blz
 ```
 
 The game drops some of this without a word, as when a unit turns into another type. `refresh(unit)`
-writes all that scripts give it again, and wakes who waits for what has happened to it meanwhile.
+writes all that scripts give it again, and wakes who waits for what has happened to it meanwhile. A
+speed is set anew then, so its `read` must give the game's own part: `GetUnitDefaultMoveSpeed`.
 
 ## Object data
 
@@ -164,11 +166,11 @@ return object.unit {
 }
 ```
 
-`id` is a code of your own and `from` the one it is a copy of: Ctrl+D shows codes in the World
-Editor. Any field there can be set, by its name: `tool/data/fields.txt` lists them. One with levels
-takes a value for all of them, or a list. So it is with `object.item`, `object.ability`,
-`object.buff`, `object.upgrade`, `object.destructable` and `object.doodad`. The game's functions
-know a type by a number: `CreateUnit(player, FourCC(warden.id), 0, 0, 270)`.
+`id` is a code of your own, for a hero with a capital first, and `from` the one it is a copy of:
+Ctrl+D shows codes in the World Editor. Any field there can be set, by its name in
+`tool/data/fields.txt`. One with levels takes a value for all of them, or a list. So it is with
+`object.item`, `object.ability`, `object.buff`, `object.upgrade`, `object.destructable` and
+`object.doodad`. The game's functions know a type by a number, `FourCC(warden.id)`.
 
 A change needs the game opened again: `mw play` says so. Code that sees to a change by itself lists
 the fields that it can't change: `object.ability(data, { "hotkeyNormal" })`. `object.open(id)` gives
@@ -179,7 +181,7 @@ what the open map holds, which may be older than the code. `finished` tells if t
 
 | Name | |
 |---|---|
-| `only(player, act)` | Acts on one computer: the camera, a sound, a text, a file |
+| `only(player, act)` | Acts on one computer: the camera, a sound, a text, a scoreboard, a file |
 | `ask(player, see)` | Waits for the text that `see()` gives there, and gives it to everyone |
 
 Both run on that computer alone, so they can look at the game, not change it. `ask` gives `nil` if
@@ -189,11 +191,11 @@ In a game over the network every computer plays the whole map, and all must come
 or players are thrown out. The core refuses what usually causes it:
 
 - `GetLocalPlayer` is not there. `only` and `ask` do what it was for.
-- What differs between computers, such as `os.clock()` or the camera, can only be read there.
+- What differs between computers, such as `os.clock()`, the camera or a frame, is only read there.
 - `pairs` and `for k, v in t` go in a fixed order: numbers, then texts. Other keys are refused.
 
-`mw twin` finds much of what is left. It plays the map as player 1, and as player 2 with other
-graphics and other things in memory, and compares all units and items twice a second.
+`mw twin` finds much of the rest, such as a list sorted by `tostring(unit)`. It plays the map as
+player 1, then as 2 with other graphics and memory, and compares units and items twice a second.
 
 ## Modules
 
@@ -234,7 +236,7 @@ end)
 
 Each scene plays in a map that has just started, without `main.luau`, and can `require` the others.
 `check(what, holds, saw?)` says what must hold, and tells what it saw if it doesn't. An error fails
-a scene that does not take it with `errors()`.
+a scene that does not take it with `errors()`. Work on minute twenty in a scene that sets it up.
 
 ## Good to know
 
@@ -243,4 +245,6 @@ a scene that does not take it with `errors()`.
 - Numbers have 32 bits. A whole number from a sum with fractions shows as `5.0`: use `math.floor`.
 - An error ends its script and what that made. The others go on. A loop that never waits is stopped.
   A game that is saved and loaded goes on where it was, scripts too.
-- Each save of a file starts the map over. Work on minute twenty with a scene that sets it up.
+- Each save of a file starts the map over, but not the World Editor's triggers. Technologies,
+  alliances, the fog and the camera's bounds stay as code left them, and removed trees stay away.
+- `GetOrderTarget()` gives a unit as a widget, which events don't know: use `GetOrderTargetUnit()`.

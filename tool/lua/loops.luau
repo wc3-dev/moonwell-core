@@ -28,21 +28,24 @@ local function ordered(t: any, level: number?): () -> (any, any)
 end
 
 ---Gives a map's files what their loops use: `now` tells the time of the game.
-function mw.loops(names: any, now: () -> number): ()
-  local turns, moment = 0, -1
+function mw.loops(names: any, now: () -> number, inner: any): ()
+  -- what one computer does alone counts by itself, or the others would stop at another turn
+  local all, mine = { turns = 0, moment = -1 }, { turns = 0, moment = -1 }
   -- called at each turn: a loop that goes on while the game's time stands still is stopped
   rawset(names, "LOOP", function(): ()
-    turns += 1
-    if turns < 3000000 then return end
-    local stuck = moment == now()
-    turns, moment = 0, now()
+    local c = if inner.alone then mine else all
+    c.turns += 1
+    if c.turns < 3000000 then return end
+    local stuck = c.moment == now()
+    c.turns, c.moment = 0, now()
     if stuck then error("a loop that never waits", 2) end
   end)
   rawset(names, "ITER", function(list: any, state: any, first: any): (any, any, any)
-    local own = getmetatable(list)
-    if own and own.__iter then return own.__iter(list) end
-    if type(list) == "table" then return ordered(list, 3), nil, nil end
-    return list, state, first
+    local own = getmetatable(list) or {}
+    if own.__iter then return own.__iter(list) end
+    if type(list) ~= "table" or own.__call then return list, state, first end
+    return ordered(list, 3), nil, nil
   end)
   rawset(names, "pairs", ordered)
+  rawset(names, "S_", function(value: any): string return tostring(value) end) -- in a `{text}`
 end

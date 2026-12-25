@@ -13,8 +13,8 @@ function answer({ define = [], set = [], drop = [], check = [] }) {
     .filter(d => d.module === name && d.kind !== 'lint') // not those of the files that it uses
     // Luau's own mistake, for a loop with one name: for i in ipairs(list) do
     .filter(d => !/expects (\d+) arguments, but \1 are specified/.test(d.message))
-    .map(({ message, location: { begin } }) =>
-      ({ module: name, line: begin.line + 1, column: begin.column, message })))
+    .map(({ message, code, location: { begin, end } }) => ({ module: name, line: begin.line + 1,
+      column: begin.column, endLine: end.line + 1, endColumn: end.column, message, code })))
 }
 
 for await (const line of createInterface({ input: process.stdin })) {

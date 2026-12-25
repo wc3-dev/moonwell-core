@@ -187,3 +187,46 @@ local list = {} list[#list + 1] = "a" table.insert(list, { x = 1 })
 local fell = event("fell") local log = { fell = function() end } log.fell() local function f(fell) fell() end f(print) fell():on(print)
 local function each(list, f) for _, v in ipairs(list) do f(v) end end each({ 1 }, print)
 local queue = {} function queue.wait(q, more) return more end queue.wait(queue)
+local function strong(x: unit) KillUnit(x) end local function find(): unit? return GetTriggerUnit() end local t = find() while not t do wait(0.5) t = find() end strong(t)
+local function strong(x: unit) KillUnit(x) end local function find(): unit? return GetTriggerUnit() end local t: unit? = nil while t == nil do wait(0.5) t = find() end strong(t)
+local function strong(x: unit) KillUnit(x) end local function find(): unit? return GetTriggerUnit() end local t repeat t = find() wait(0.5) until t strong(t)
+local function strong(x: unit) KillUnit(x) end local function find(): unit? return GetTriggerUnit() end local t while true do t = find() if t then break end wait(0.5) end strong(t)
+local function name(): string? return "a" end local n = name() while not n do wait(0.1) n = name() end print("hello " .. n)
+local function gold(): number? return 1 end local g = gold() while not g do wait(0.1) g = gold() end print(g + 1)
+local from, to = ("a b"):find(" ") if from then print(("a b"):sub(to + 1)) end
+for k, v in ("a=1, b=2"):gmatch("(%w+)=(%w+)") do print(k, v .. "!") end
+local cmd, rest = ("-say hi"):match("^%-(%a+)%s*(.*)$") if cmd == "say" then print("say " .. rest) end
+local queue: {string} = { "a" } while #queue > 0 do local s = table.remove(queue, 1) print(s:upper()) end
+local deck, sum = { 1, 2 }, 0 while #deck > 0 do sum += table.remove(deck) end print(sum)
+print(string.rep("ab", 3, ", "))
+local function strong(x: unit) KillUnit(x) end local function find(): unit? return GetTriggerUnit() end local t = find() while not t or GetWidgetLife(t) < 1 do wait(0.5) t = find() end strong(t)
+local function strong(x: unit) KillUnit(x) end local function find(): unit? return GetTriggerUnit() end local t repeat t = find() wait(0.5) until t ~= nil and GetWidgetLife(t) > 0 for _ = 1, 3 do strong(t) wait(1) end
+local n: number? = nil while not n do wait(1) n = tonumber("5") end if n < 5 then print(1 > n, -n, n + n * 2, #("a" .. n)) end for i = 1, n do print(i) end
+local list: {number}? = nil while not list do wait(1) list = { 1 } end print(#list, list[1]) for _, v in list do print(v + 1) end
+for a, b, c in ("a-b-c"):gmatch("(%a)-(%a)-(%a)") do print(a .. b .. c, c:upper()) end
+local box: framehandle? = nil local function board(): framehandle if not box then box = BlzGetFrameByName("a", 0) end return box end board()
+type P = { gold: number? } local function pay(p: P): number if not p.gold then p.gold = 0 end return p.gold end print(pay({}))
+type Q = { name: string } local quests: { [number]: Q? } = {} local function quest(id: number): Q if not quests[id] then quests[id] = { name = "a" } end return quests[id] end print(quest(1).name)
+local level local function up(): number return level + 1 end level = 5 print(up())
+local level: number? = nil local function up() level = (level or 0) + 1 return level * 2 + 1, (level) + 1, -level, "x" .. level .. "y" end print(up())
+local function sum(a: number | string): number if type(a) == "string" then a = tonumber(a) or 0 end return a + 1 end print(sum("5"))
+local winner = false run("a", function() winner = Player(0) end) if winner == Player(0) then print(1) end
+local answer = false while answer ~= "yes" do answer = "yes" end
+local function command(text) if text == "" then return end text = text:lower() print(text) end command("A")
+local function letters(text) while text ~= "" do print(text:sub(1, 1)) text = text:sub(2) end end letters("abc")
+local function id(what) if type(what) == "string" then what = FourCC(what) end return what end print(GetObjectName(id("hfoo")))
+local function all(what, act) if type(what) == "table" then for _, one in ipairs(what) do act(one) end else act(what) end end all(GetTriggerUnit(), KillUnit)
+local function pay(p, n) if n == "all" then n = 100 end SetPlayerState(p, PLAYER_STATE_RESOURCE_GOLD, n) end pay(Player(0), "all")
+local function level(v) if v == nil then return "none" end return v > 5 and 1 or 2 end print(level(nil), level(5))
+local function finish() print(1) end local function wave(n, o) o = o or {} local done = o.done or finish print(n, o.level) done() end wave(5, { level = 2 })
+local heroes = {} local function add(h) heroes[#heroes + 1] = h heroes[h.name] = h end add({ name = "Uther" }) print(heroes.Uther.name)
+local waves = { "wolves" } function waves.wolves() print(1) end for _, name in ipairs(waves) do waves[name]() end
+local function f(a: number): (boolean, string?) if a < 5 then return false, "too few" end return true end print(f(1))
+local function f(s: string, a: string): string? return s:match(a .. "(.-)$") end print(f("ab", "a"))
+local H = {} H.__index = H type H = typeof(setmetatable({} :: { n: number }, H)) function H.new(): H return setmetatable({ n = 1 } :: any, H) :: H end print(H.new().n)
+local function map<T, U>(list: { T }, f: (T, number) -> U): { U } local out = {} for i, x in ipairs(list) do out[i] = f(x, i) end return out end print(map({ GetTriggerUnit() :: unit }, GetUnitName)[1])
+local rows = { { "hfoo", 5 }, { "hkni", 2 } } for _, row in ipairs(rows) do for _ = 1, row[2] do print(FourCC(row[1])) end end
+local list = { 5, "x" } print(list[1] + 1, #list[2]) if list[1] > 3 then print("many") end
+local drops = { { id = "ratf", on = true } } local function first(l) for _, x in ipairs(l) do if x.on then return x.id end end end print(FourCC(first(drops)))
+local Squad = {} Squad.__index = Squad function Squad:split(n) return n end local squad = setmetatable({}, Squad) print(squad:split(2), ("50%%*"):format())
+const five = 5 const function twice(n) return n * 2 end local function id<T>(x: T): T return x end print(twice(five), id<<number>>(5))

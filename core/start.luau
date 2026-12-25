@@ -31,18 +31,18 @@ local WHY: {[string]: string} = {
 }
 
 return function(setup: any): any
-  local raw = _G :: any
-  local inner: any, core: any, names: any, known: any = {}, {}, {}, {}
+  local raw, inner = _G :: any, {} :: any
+  local core: any, names: any, known: any = { inner = inner }, {}, { inner = true }
   inner.tell, inner.errors = setup.tell, {}
   setup.plays = (setup.plays or 0) + 1 -- a save of a file plays the map anew
   inner.finished, inner.opened, inner.plays = setup.finished == true, setup.opened, setup.plays
   function inner.report(problem: any, where: string): ()
+    problem = tostring(problem):gsub(" %(local 'T_'%)", "") -- a name of the tool's, for a += b
     inner.errors[#inner.errors + 1] = `{problem} (in {where})`
     setup.tell("ERROR " .. inner.errors[#inner.errors])
   end
 
   for name, value in next, raw do core[name], known[name] = value, true end
-  core.inner, known.inner = inner, true
   for _, name in ipairs { "scripts", "events", "changes", "objects", "computers" } do
     setup.load(`core/{name}.luau`, core)()
   end
@@ -114,18 +114,20 @@ return function(setup: any): any
       if name:find("^gg_") or name:find("^udg_") then return raw[name] end -- the World Editor's
       error(`there is no {name}`, 2)
     end,
-    __newindex = function(_, name) error(`{name} is not known here: write local {name}`, 2) end,
+    __newindex = function(_, name, value)
+      if name:find("^udg_") then raw[name] = value return end
+      error(`{name} is not known here: write local {name}`, 2)
+    end,
   })
 
   ---- what the tool does with it ----
 
   local map: any = { core = core, names = names, inner = inner }
-  function map.stop(): () core.stop(inner.world) end
+  function map.stop(): () inner.stop(inner.world) end
 
   ---Begins the clock, and plays a function as the map's first script.
   function map.play(name: string, body: () -> ()): any
-    local clock = CreateTimer()
-    core.own(clock, function() DestroyTimer(clock) end)
+    local clock = core.own(CreateTimer(), DestroyTimer)
     TimerStart(clock, 0.02, true, function() inner.safely("the clock", inner.step) end)
     inner.begin()
     return inner.start(name, body, inner.world, true)

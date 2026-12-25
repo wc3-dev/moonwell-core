@@ -18,8 +18,8 @@ public readonly record struct Token(Kind Kind, string Text, string Before, int A
 
 /// <summary>
 /// Reads Luau into tokens. Comments are left out but for their line breaks. A text with values in
-/// it, `a {b} c`, becomes the tokens of <c>("a " .. tostring(b) .. " c")</c>, and a number that Lua
-/// can't read is written as one it can.
+/// it, `a {b} c`, becomes the tokens of <c>("a " .. S_(b) .. " c")</c>, and a number that Lua can't
+/// read is written as one it can.
 /// </summary>
 public static partial class Lexer
 {
@@ -41,17 +41,18 @@ public static partial class Lexer
         """, RegexOptions.Singleline | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Letters();
 
+    private static readonly Regex Number = // where 0xe-1 is a difference, and 1e-1 is not
+        new(@"\G(0[xX][0-9A-Za-z_.]*|([eE][+-]|[0-9A-Za-z_.])+)");
+
     public static List<Token> Read(string file, string text)
     {
         var tokens = new List<Token>();
         var texts = new Stack<int>(); // open braces inside each `text` that is not yet closed
-        var at = 0;
-        var line = 1;
-        var spaced = false;
-        var before = new StringBuilder();
+        var (at, line, spaced, before) = (0, 1, false, new StringBuilder());
+        // loops.luau has the other for a map, whose own `tostring` may be something else
+        var show = file.StartsWith("core/") || file.StartsWith("tool/") ? "tostring" : "S_";
 
         char Char(int place) => place < text.Length ? text[place] : '\0';
-        static bool InName(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
 
         void Add(Kind kind, string value, int from)
         {
@@ -100,26 +101,18 @@ public static partial class Lexer
         void Part(bool first)
         {
             var from = at;
-            var part = Until("`{");
-            if (!first)
+            void Put(string signs)
             {
-                Add(Kind.Sign, ")", from);
-                Add(Kind.Sign, "..", from);
+                foreach (var s in signs.Split(' ')) Add(s == show ? Kind.Name : Kind.Sign, s, from);
             }
 
+            var part = Until("`{");
+            var value = text[at - 1] == '{';
+            if (value) texts.Push(0);
+            if (!first) Put(") ..");
             Add(Kind.Text, part, from);
             line += part.Count(c => c == '\n');
-            if (text[at - 1] == '{')
-            {
-                Add(Kind.Sign, "..", from);
-                Add(Kind.Name, "tostring", from);
-                Add(Kind.Sign, "(", from);
-                texts.Push(0);
-            }
-            else
-            {
-                Add(Kind.Sign, ")", from);
-            }
+            Put(value ? $".. {show} (" : ")");
         }
 
         while (true)
@@ -145,7 +138,7 @@ public static partial class Lexer
             spaced = false;
             if (char.IsAsciiLetter(c) || c == '_')
             {
-                while (InName(Char(at))) at++;
+                while (char.IsAsciiLetterOrDigit(Char(at)) || Char(at) == '_') at++;
                 var word = text[from..at];
                 var lua = word == "goto"; // no name there, and nothing here
                 if (lua) throw new CodeError(file, line, "goto is a word of Lua: use another");
@@ -153,21 +146,12 @@ public static partial class Lexer
             }
             else if (char.IsAsciiDigit(c) || (c == '.' && char.IsAsciiDigit(Char(at + 1))))
             {
-                var hex = c == '0' && Char(at + 1) is 'x' or 'X'; // where 1e-2 is a difference
-                while (InName(Char(at)) || Char(at) == '.'
-                    || (Char(at) is '+' or '-' && !hex && Char(at - 1) is 'e' or 'E'))
-                {
-                    at++;
-                }
-
+                at += Number.Match(text, at).Length;
                 var number = text[from..at].Replace("_", "");
                 var binary = number is ['0', 'b' or 'B', ..];
-                if (Regex.IsMatch(number, "^0[bB](?![01]{1,63}$)"))
-                {
-                    throw new CodeError(file, line, $"{number} is not a number");
-                }
-
-                Add(Kind.Number, binary ? $"{Convert.ToInt64(number[2..], 2)}" : number, from);
+                var none = binary && !Regex.IsMatch(number, "^..[01]{1,63}$");
+                if (none) throw new CodeError(file, line, $"{number} is not a number");
+                Add(Kind.Number, binary ? $"0x{Convert.ToInt64(number[2..], 2):X}" : number, from);
             }
             else if (c is '"' or '\'')
             {

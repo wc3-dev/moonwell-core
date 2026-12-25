@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Mw;
 using Mw.Game;
 
@@ -19,7 +20,7 @@ try
 {
     return Run() ? 0 : 1;
 }
-catch (Problem problem)
+catch (Exception problem) when (problem is Problem or IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine(problem.Message);
     return 1;
@@ -27,42 +28,45 @@ catch (Problem problem)
 
 bool Run()
 {
-    var options = args.Where(a => a.StartsWith("--")).ToArray();
-    var words = args.Where(a => !a.StartsWith("--")).ToArray();
-    var other = options.FirstOrDefault(o => o != "--hidden" && !Look.Kinds.Contains(o[2..]));
-    if (other != null) throw new Problem($"there is no {other}: `mw` alone tells what there is");
+    var options = args.Where(a => Regex.IsMatch(a, @"^--[\w-]+\z")).ToArray(); // or it is code
+    var words = args.Where(a => !options.Contains(a)).ToArray();
+    var other = options.FirstOrDefault(o => words is not ["play", ..]
+        || (o != "--hidden" && !Look.Kinds.Contains(o[2..])));
+    if (other != null) throw new Problem($"there is no {other} here: `mw` alone tells what is");
     var one = words.Length > 1 ? words[1] : "";
     var open = Pipe.Open(Here());
-    switch (words.FirstOrDefault())
+    return words.FirstOrDefault() switch
     {
-        case "new" when one != "":
-            return New(one);
-        case "play":
-            return open ? Ask(["play", .. options]) : Play(Looks(options));
-        case "stop":
-            return !open || Ask(["stop"]);
-        case "do" when one != "":
-            return Ask(["do", one]);
-        case "look":
-            return Ask(["look", Path.GetFullPath(one == "" ? "look" : one)]);
-        case "scene" when open:
-            return Ask(["scene", one]);
-        case "scene":
-            return With(s => s.Start(new Look(true, "classic", 1280, 720), false) && s.Scenes(one));
-        case "twin":
-            if (open) throw new Problem("a game is open: `mw stop` closes it");
-            return With(s => s.Twin(one));
-        case "build":
-            return With(s => s.Write());
-        case "pack" when one != "": // a map as `mw play` makes it, for a look without the game
-            return With(s => s.Write(Path.GetFullPath(one)));
-        case "generate" when one != "": // for a new version of the game: writes tool/data
-            Console.WriteLine(Generate.All(Paths.Game, one));
-            return true;
-        default:
-            Console.WriteLine(help);
-            return args.Length == 0;
-    }
+        "new" when one != "" => New(one),
+        "play" => open ? Ask(["play", .. options]) : Play(Looks(options)),
+        "stop" => !open || Stop(),
+        "do" when one != "" => Ask(["do", one]),
+        "look" => Ask(["look", Path.GetFullPath(one == "" ? "look" : one)]),
+        "scene" when open => Ask(["scene", one]),
+        "scene" => With(
+            s => s.Start(new Look(true, "classic", 1280, 720), false) && s.Scenes(one)),
+        "twin" when open => throw new Problem("a game is open: `mw stop` closes it"),
+        "twin" => With(s => s.Twin(one)),
+        "build" => With(s => s.Write()),
+        // a map as `mw play` makes it, for a look without the game
+        "pack" when one != "" => With(s => s.Write(Path.GetFullPath(one))),
+        // for a new version of the game: writes tool/data
+        "generate" when one != "" => Say(Generate.All(Paths.Game, one)),
+        _ => Say(help) && args.Length == 0,
+    };
+}
+
+bool Say(string text)
+{
+    Console.WriteLine(text);
+    return true;
+}
+
+bool Stop()
+{
+    Ask(["stop"]);
+    while (Pipe.Open(Here())) Thread.Sleep(20); // it takes a moment to close
+    return true;
 }
 
 bool With(Func<Session, bool> act)
@@ -83,30 +87,27 @@ static Look Looks(string[] options) =>
 // The map's folder: this one or the nearest above it.
 static string Here()
 {
-    for (var folder = new DirectoryInfo("."); folder != null; folder = folder.Parent)
+    var folder = new DirectoryInfo(".");
+    while (folder != null && !File.Exists(Path.Combine(folder.FullName, "mw.json")))
     {
-        if (File.Exists(Path.Combine(folder.FullName, "mw.json"))) return folder.FullName;
+        folder = folder.Parent;
     }
 
-    return Path.GetFullPath(".");
+    return folder?.FullName ?? Path.GetFullPath(".");
 }
 
 static bool New(string name)
 {
     var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(name));
-    if (Directory.Exists(folder)) throw new Problem($"{folder} is there already");
+    if (Path.Exists(folder)) throw new Problem($"{folder} is there already");
     foreach (var (file, path) in Project.Files(Path.Combine(AppContext.BaseDirectory, "new")))
     {
         var to = Path.Combine(folder, file);
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
         File.Copy(path, to);
-    }
-
-    foreach (var file in new[] { "mw.json", "map.w3x/war3map.wts" })
-    {
-        var path = Path.Combine(folder, file);
-        File.WriteAllText(path, File.ReadAllText(path)
-            .Replace("New map", Path.GetFileName(folder)).Replace("VERSION", Project.Version));
+        if (file is not ("mw.json" or "map.w3x/war3map.wts")) continue; // these name the map
+        File.WriteAllText(to, File.ReadAllText(path)
+            .Replace("VERSION", Project.Version).Replace("New map", Path.GetFileName(folder)));
     }
 
     Console.WriteLine($"{folder}\n`mw play` in it opens the game");
@@ -120,6 +121,16 @@ static bool Play(Look look)
     using var saves = new Saves(project); // what is saved as the game opens is played then
     var requests = Pipe.Serve(project.Folder); // and who asks waits for it
     using var session = new Session(project, Console.WriteLine);
+    session.Waits = words => // nobody who asks waits for another map's game, and `mw stop` ends it
+    {
+        while (requests.TryDequeue(out var request))
+        {
+            var stop = request.Asked is ["stop"];
+            if (!stop) request.Say(words);
+            request.Finish(stop);
+            if (stop) throw new Problem("stopped before the game was open");
+        }
+    };
     if (!session.Start(look, true)) return false;
     Console.WriteLine("Ctrl+C closes the game");
     var ended = false;
@@ -144,7 +155,7 @@ static bool Play(Look look)
                 {
                     ["play", ..] => session.Start(look, true),
                     ["scene", var which] => session.Scenes(which),
-                    ["do", var code] => session.Do(code),
+                    ["do", var code] => session.Do(code, () => request.Gone),
                     ["look", var file] => session.Picture(file),
                     _ => ended = true,
                 };

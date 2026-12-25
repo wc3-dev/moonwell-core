@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 namespace Mw.Game;
 
@@ -26,12 +27,12 @@ public sealed class Warcraft : IDisposable
 
     /// <summary>
     /// Has a map written, when no other game is open, opens it and waits until it says that it
-    /// plays.
+    /// plays. <paramref name="waits"/> is called again and again while another game is open.
     /// </summary>
-    public Warcraft(Action<string> write, Look look, Action<string> say)
+    public Warcraft(Action<string> write, Look look, Action<string> say, Action<string>? waits)
     {
         var program = Path.Combine(Paths.Game, "_retail_", "x86_64", "Warcraft III.exe");
-        _settings = new Settings(say);
+        _settings = new Settings(say, waits);
         var others = Crashes();
         _looks = new Timer(_ => _crashed |= Crashes().Except(others).Any(), null, 500, 500);
         // Ctrl+C ends the tool in the midst of whatever it does
@@ -136,7 +137,9 @@ public sealed class Warcraft : IDisposable
             var now = new FileInfo(made).Length;
             if (now > 0 && now == size)
             {
-                var to = Path.ChangeExtension(Path.GetFullPath(file), Path.GetExtension(made));
+                var plain = Regex.Replace(file, @"\.(png|jpg|bmp|tga)$", "");
+                var to = Path.GetFullPath(plain + Path.GetExtension(made));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                 File.Move(made, to, true);
                 return to;
             }

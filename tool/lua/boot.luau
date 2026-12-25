@@ -34,7 +34,7 @@ end
 function mw.fresh(...: string): any
   local map = mw.load("core/start.luau", _G)()(mw)
   mw.map = map
-  mw.loops(map.names, map.core.now)
+  mw.loops(map.names, map.core.now, map.inner)
   local need, list = loader(map), {} :: {string}
   rawset(map.names, "require", function(name) return need(path(name)) end)
   if mw.ready then mw.ready(map) end

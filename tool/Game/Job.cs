@@ -84,7 +84,6 @@ public sealed unsafe partial class Job : IDisposable
         if (_desktop != 0) CloseDesktop(_desktop);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
     private struct Startup
     {
         public int Size;
@@ -93,14 +92,12 @@ public sealed unsafe partial class Job : IDisposable
         public fixed long Rest[10];
     }
 
-    [StructLayout(LayoutKind.Sequential)]
     private struct Made
     {
         public nint Process, Thread;
         public int Id, ThreadId;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
     private struct Limits
     {
         public long Time, TimeOfAll;
@@ -109,6 +106,13 @@ public sealed unsafe partial class Job : IDisposable
     }
 
     private delegate int Visitor(nint window, nint state);
+
+    [LibraryImport("kernel32")] private static partial int TerminateJobObject(nint job, uint code);
+    [LibraryImport("kernel32")] private static partial int ResumeThread(nint thread);
+    [LibraryImport("kernel32")] private static partial int CloseHandle(nint handle);
+    [LibraryImport("user32")] private static partial int CloseDesktop(nint desktop);
+    [LibraryImport("user32")] private static partial int IsWindowVisible(nint window);
+    [LibraryImport("user32")] private static partial nint GetWindow(nint window, uint relation);
 
     [LibraryImport("kernel32")]
     private static partial nint CreateJobObjectW(nint security, nint name);
@@ -119,40 +123,22 @@ public sealed unsafe partial class Job : IDisposable
     [LibraryImport("kernel32")]
     private static partial int AssignProcessToJobObject(nint job, nint process);
 
-    [LibraryImport("kernel32")]
-    private static partial int TerminateJobObject(nint job, uint code);
-
     [LibraryImport("kernel32", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial int CreateProcessW(nint program, char* command, nint security, nint more,
         int inherit, uint flags, nint environment, string folder, Startup* start, Made* made);
 
     [LibraryImport("kernel32")]
-    private static partial int ResumeThread(nint thread);
-
-    [LibraryImport("kernel32")]
     private static partial uint WaitForSingleObject(nint handle, uint time);
-
-    [LibraryImport("kernel32")]
-    private static partial int CloseHandle(nint handle);
 
     [LibraryImport("user32", StringMarshalling = StringMarshalling.Utf16)]
     private static partial nint CreateDesktopW(
         string name, nint device, nint mode, uint flags, uint access, nint security);
 
     [LibraryImport("user32")]
-    private static partial int CloseDesktop(nint desktop);
-
-    [LibraryImport("user32")]
     private static partial int EnumDesktopWindows(nint desktop, Visitor visitor, nint state);
 
     [LibraryImport("user32")]
     private static partial uint GetWindowThreadProcessId(nint window, out int process);
-
-    [LibraryImport("user32")]
-    private static partial int IsWindowVisible(nint window);
-
-    [LibraryImport("user32")]
-    private static partial nint GetWindow(nint window, uint relation);
 
     [LibraryImport("user32")]
     private static partial int PostMessageW(nint window, uint message, nint key, nint value);

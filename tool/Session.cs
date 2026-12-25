@@ -14,7 +14,7 @@ public sealed class Session : IDisposable
     private readonly Names _names = new(AppContext.BaseDirectory);
     private readonly Sources _sources;
     private readonly Build _build;
-    private readonly HashSet<string> _told = []; // what has been said of new units and the like
+    private HashSet<string> _told = []; // what has been said of new units and the like
     private Warcraft? _game;
     private Twin? _twin;
 
@@ -27,6 +27,9 @@ public sealed class Session : IDisposable
 
     /// <summary>Where words for the person go.</summary>
     public Action<string> Say { get; set; }
+
+    /// <summary>What to do meanwhile, as long as another game is open.</summary>
+    public Action<string>? Waits { get; set; }
 
     /// <summary>Whether the game is still there.</summary>
     public bool Open => _game is { Ended: false };
@@ -54,8 +57,9 @@ public sealed class Session : IDisposable
         if (Open) _build.Try(); // it is not closed for one that can't be
         _game?.Dispose();
         _sources.Opened();
-        _told.Clear();
-        _game = new Warcraft(f => _build.Write(f, main ? Kind.Played : Kind.Waiting), look, Say);
+        _told = [];
+        _game = new Warcraft(
+            f => _build.Write(f, main ? Kind.Played : Kind.Waiting), look, Say, Waits);
         if (!main) return true;
         Say($"open after {_game.Seconds:0} s: a save plays the map again");
         Hear();
@@ -90,7 +94,7 @@ public sealed class Session : IDisposable
     // few seconds: one that doesn't has been paused, or is stuck.
     private string Ask(string lua, Func<bool>? enough = null)
     {
-        var (link, paused) = (Game.Link, false);
+        var (link, paused) = (Game.Link, 0);
         var id = link.Ask(lua);
         link.Silent.Restart();
         while (true)
@@ -107,12 +111,9 @@ public sealed class Session : IDisposable
             if (link.Lost(id)) return Lost;
             var silent = link.Silent.Elapsed.TotalSeconds;
             if (Open && silent > 40) throw new Problem("the game no longer goes on");
-            if (silent > 12 && !paused)
-            {
-                paused = true;
-                Game.Resume();
-            }
-
+            var pause = (int)silent / 12; // a game that still loads a save is deaf: so once more
+            if (pause > paused) Game.Resume();
+            paused = pause;
             Thread.Sleep(4);
             _ = Game; // tells when it has closed
         }
@@ -150,24 +151,31 @@ public sealed class Session : IDisposable
         static string Value(Thing thing) => string.Join(',', thing.Values
             .Where(v => thing.Fixed?.Contains(v.Name) != false)
             .Select(v => $"{v.Name}{v.Rank}={v.Value}").Order(StringComparer.Ordinal));
+        var (told, now) = (_told, new HashSet<string>());
+        void Tell(string what, string message)
+        {
+            now.Add(what);
+            if (!told.Contains(what)) Say(message);
+        }
+
         try
         {
-            var before = _build.Things.ToDictionary(t => t.Id, Value);
+            var before = _build.Things.ToDictionary(t => t.Id);
             foreach (var thing in _build.Find())
             {
-                var (now, known) = (Value(thing), before.TryGetValue(thing.Id, out var was));
-                var same = known ? was == now : thing.Fixed != null && now == "";
-                if (!same && _told.Add(thing.Id + now)) Say(thing.Name + Reopen);
-                before.Remove(thing.Id);
+                var (value, known) = (Value(thing), before.Remove(thing.Id, out var was));
+                var same = known ? Value(was!) == value : thing.Fixed != null && value == "";
+                if (!same) Tell(thing.Id + value, thing.Name + Reopen);
             }
 
-            _build.Things.FindAll(t => before.ContainsKey(t.Id) && _told.Add(t.Id))
-                .ForEach(t => Say(t.Name + Reopen));
+            foreach (var thing in before.Values) Tell(thing.Id, thing.Name + Reopen);
         }
         catch (Problem problem)
         {
-            if (_told.Add(problem.Message)) Say(problem.Message);
+            Tell(problem.Message, problem.Message);
         }
+
+        _told = now;
     }
 
     /// <summary>Plays the scenes with this in their name or file. Says if all went well.</summary>
@@ -200,7 +208,7 @@ public sealed class Session : IDisposable
             var look = second ? new Look(true, "reforged", 1280, 720)
                 : new Look(true, "classic", 800, 600);
             Say($"as player {(second ? 2 : 1)}, in {look.Graphics} graphics");
-            using (_game = new Warcraft(f => _build.Write(f, Kind.Waiting), look, Say))
+            using (_game = new Warcraft(f => _build.Write(f, Kind.Waiting), look, Say, null))
             {
                 var answers = $"{{ {string.Join(", ", twin.Answers.Select(Build.Quote))} }}";
                 var answer = Ask(
@@ -217,14 +225,17 @@ public sealed class Session : IDisposable
         return well && twin.Differs == null && twin.Looks > 0;
     }
 
-    /// <summary>Runs code in the open map and tells what it returns.</summary>
-    public bool Do(string code)
+    /// <summary>
+    /// Runs code in the open map and tells what it returns, or ends it when nobody waits for that.
+    /// </summary>
+    public bool Do(string code, Func<bool> gone)
     {
         _sources.Look();
         var (lua, problems) = _sources.Try(code);
         problems.ForEach(Say);
         if (problems.Count > 0) return false;
-        var answer = Ask($"mw.run(ID, {Build.Quote(lua)})");
+        var answer = Ask($"mw.run(ID, {Build.Quote(lua)})", gone);
+        if (answer == "") Ask("mw.quit(ID)");
         var well = answer.StartsWith("OK ");
         if (answer != "stopped") Say(well ? answer[3..] : answer);
         return well;

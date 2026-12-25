@@ -16,6 +16,7 @@ public sealed class LuauTests
         end
         turns = 0
         function LOOP() turns = turns + 1 end
+        function S_(value) return tostring(value) end
         function ITER(t, s, k) if type(t) == "table" then return next, t, nil end return t, s, k end
         """;
 
@@ -36,8 +37,12 @@ public sealed class LuauTests
     [InlineData("local a = (5 :: any) :: number print(a + 1 :: number)", "6")]
     [InlineData("local f: (number) -> () = function(n: number): () print(n) end f(3)", "3")]
     [InlineData("local type = 5 print(type)", "5")]
+    [InlineData("local function id<T>(x: T): T return x end print(id<<number>>(5))", "5")]
+    [InlineData("type function pass(t) return types.optional(t) end type A = pass<number> local a: A = 5 print(a)", "5")]
     [InlineData("function g(a: { read x: number }?): number return 1 end print(g())", "1")]
     // forms that Lua lacks
+    [InlineData("const x = 5 print(x)", "5")]
+    [InlineData("const function twice(n) return n * 2 end print(twice(2))", "4")]
     [InlineData("local x = 1 x += 2 x *= 3 x -= 1 x /= 2 x //= 3 x ^= 2 x %= 5 print(x)", "1.0")]
     [InlineData("local s = 'a' s ..= 'b' .. 'c' print(s)", "abc")]
     [InlineData("local t = { a = { b = 1 } } t.a.b += 1 t['a'].b += 1 print(t.a.b)", "3")]
@@ -67,8 +72,14 @@ public sealed class LuauTests
     [InlineData("local a, b = 1, 'x' print(`{a} and {b}`, `none`, ``)", "1 and x none ")]
     [InlineData("print(`{ ({ a = 'in' }).a } \\{ \\` \" \\\\ {`{1}{2}`}`)", "in { ` \" \\ 12")]
     [InlineData("print((`ab{1}`):upper(), #`abc`)", "AB1 3")]
+    [InlineData("local function nothing() end local tostring = 5 print(`{tostring} {nothing()}`)", "5 nil")]
+    // a statement that begins with a parenthesis, which is no call of what stands before it
+    [InlineData("local n = 3 local text = `wave {n}`\n(print :: any)(text)", "wave 3")]
+    [InlineData("local n = 3 local text = if n > 2 then 'late' else 'early'\n(print :: any)(text)", "late")]
+    [InlineData("local show = print :: any\n(print :: any)('the best', 5)", "the best 5")]
     // numbers
     [InlineData("print(1_000, 0b101, 0xFF, 1e2, 7 // 2, 2 ^ 2, 1.5)", "1000 5 255 100.0 3 4.0 1.5")]
+    [InlineData("print(0b10000000000000000000000000000001 == 0x80000001)", "true")]
     [InlineData("print(-2 ^ 2, not nil == true, 1 .. 2, 2 ^ 3 ^ 2, #'ab' + 1)", "-4.0 true 12 512.0 3")]
     // what a backslash begins, as far as Lua knows it, and with its line breaks
     [InlineData("print('50\\% \\\\% \\65\\x42', \"a\\-b\", `\\{no\\} \\u{41}\\' \\%`, 'say \"hi\"')", "50% \\% AB a-b {no} A' % say \"hi\"")]
@@ -83,6 +94,8 @@ public sealed class LuauTests
     [InlineData("repeat local x = 1 until x == 1 do local y = 2 print(y) end", "2")]
     [InlineData("local a, b, c = (function(...) return ... end)(1, 2, 3) print(a, b, c)", "1 2 3")]
     [InlineData("@native local function f() return 1 end print(f());;", "1")]
+    [InlineData("local f = @native function(x) return x + 1 end print(f(1))", "2")]
+    [InlineData("@[deprecated { use = 'new' }] local function old() return 7 end print(old())", "7")]
     public void MeansWhatLuauMeans(string luau, string said) => Assert.Equal(said, Play(luau));
 
     [Theory]
@@ -293,23 +306,23 @@ public sealed class LuauTests
     [InlineData("local function f() if a then return 1 end return 2, 3 end",
         "                                          ^      ^  ^")]
     [InlineData("local function f(): number if a then return 1 end return 2 end", "")]
-    [InlineData("local t = { a = 1 } t.a, t.b = 'x', 2 t[1] = 3",
-        "                               ^    ^   ^    ^")]
+    [InlineData("local t: T = { a = 1 } local s = {} s.a, s.b = 'x', 2 s[1] = 3",
+        "                                 ^             ^    ^   ^    ^")]
     [InlineData("local l, t: T = {}, {} table.insert(l, 1) table.insert(t, 1) print(l[1], t[1])",
         "                                    ^  ^                             ^")]
     [InlineData("local t: T, u = { a = 1 }, 5 t.a = 2 u = 6", "")]
     [InlineData("local function f(a: T, b) a.x = 1 b.x = 1 end", "                                        ^")]
     public void WhatTheCheckerComparesWithAGuessIsKnown(string code, string places) =>
-        Assert.Equal(places.Index().Where(c => c.Item == '^').Select(c => (1, c.Index)),
+        Assert.Equal(places.Index().Where(c => c.Item == '^').Select(c => c.Index),
             Luau.Read("test.luau", code).Guessed.Order());
 
     [Theory]
-    [InlineData("t = { a = nil, false, [2] = nil }", "t = { a = _n_, _f_l_, [2] = _n_ }")]
-    [InlineData("t.a = nil t[1] = false a = nil", "t.a = _n_ t[1] = _f_l_ a = nil")]
+    [InlineData("t = { a = nil, false, [2] = nil }", "t = { a = nil :: any, false :: any, [2] = nil :: any }")]
+    [InlineData("t.a = nil t[1] = false a = nil", "t.a = nil :: any t[1] = false :: any a = nil")]
     [InlineData("t = { a = nil or 5, b = nil == c, c = nil :: T? }", null)]
-    [InlineData("function f() return nil, false end", "function f() return _n_, _f_l_ end")]
+    [InlineData("function f() return nil, false end", "function f() return nil :: any, false :: any end")]
     [InlineData("function f(): T? return nil end f(nil, false)", null)]
     [InlineData("local t: T = {} t.a = nil", null)]
     public void NilAndFalseCanBeAnythingToTheChecker(string code, string? shown) =>
-        Assert.Equal(shown ?? code, Luau.Read("test.luau", code).Shown);
+        Assert.Equal(shown ?? code, Luau.Read("test.luau", code).Shown.Replace("\v", ""));
 }

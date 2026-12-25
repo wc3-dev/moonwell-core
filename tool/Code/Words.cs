@@ -11,10 +11,13 @@ namespace Mw.Code;
 public sealed class Words
 {
     private const string Nil = "this can be nil: check it first, or write `or` and another value";
+    private const string Give = "give it to one of the game's functions, as in GetUnitName(unit)";
 
-    // Messages about types that the map has written, and about code that the checker can't read.
-    private const string Certain = "^(Unknown type '|Generic type|Cannot cast|Redefinition)|"
-        + "^(Duplicate|Incomplete|Malformed|Expected identifier)|^Expected .*(parsing|got <eof>)";
+    // Messages about types that the map has written, and those about code that can't be read.
+    private const string Certain = "^(Unknown type '|Generic type|Redefin|Duplicate|.* constant and"
+        + "|Not all codepaths"
+        + "|Cannot cast (?!'setmetatable<any, ))"; // that can be any table
+    private const int Syntax = 1014;
 
     private const string Library = "byte char find format gmatch gsub len lower match pack rep "
         + "reverse sub unpack upper concat insert move remove sort";
@@ -23,16 +26,16 @@ public sealed class Words
     private readonly HashSet<string> _handles, _types;
     private readonly Dictionary<string, string> _above; // a unit is a widget, and that a handle
 
-    private readonly string _modules;
+    private readonly Project _project;
 
-    /// <summary>Takes the names and types that a map has, and the folder of its modules.</summary>
-    public Words(string define, string modules)
+    /// <summary>Takes the names and types that a map has, and its folders.</summary>
+    public Words(string define, Project project)
     {
-        _modules = modules;
+        _project = project;
         string[] All(string pattern) => [.. Regex.Matches(define, pattern, RegexOptions.Multiline)
             .Select(m => m.Groups[1].Value).Distinct()];
         var types = define.Split('\n').Where(l => !l.StartsWith("declare "));
-        _names = All(@"^declare (?:function )?(\w+)[<(:]");
+        _names = All(@"^declare (?:function )?([A-Za-z]\w*)[<(:]");
         _fields = [.. types.SelectMany(l => Regex.Matches(l, @"\b\w+(?=: )")).Select(m => m.Value)];
         _handles = [.. All(@"^declare extern type (\w+)"), "number", "string", "boolean", "nil"];
         _types = [.. All(@"^export type (\w+)"), .. _handles];
@@ -41,17 +44,24 @@ public sealed class Words
     }
 
     /// <summary>
-    /// What to tell of a message about this line of a file, or null. <paramref name="types"/> and
+    /// What to tell of a message about a file, or null. <paramref name="types"/> and
     /// <paramref name="fields"/> are those that the map's own files write.
     /// </summary>
-    public string? Say(
-        Found found, LuaFile file, string line, HashSet<string> types, HashSet<string> fields)
+    public string? Say(Found found, LuaFile file, HashSet<string> types, HashSet<string> fields)
     {
+        var text = file.Text;
         var message = Regex.Replace(found.Message.Trim(), @"\s+", " ");
-        var place = (found.Line, found.Column);
+        var place = file.Place(found.Line, found.Column);
+        if (place < 0 || place >= text.Length) return null; // it is about what was added
+        var end = Math.Max(place, file.Place(found.EndLine, found.EndColumn - 1) + 1);
+        var part = text[place..end]; // that the message is about
+        var line = text.Split('\n')[found.Line - 1];
         var m = Match.Empty;
         bool Is(string pattern) => (m = Regex.Match(message, pattern)).Success;
         string Of(string group) => m.Groups[group].Value;
+        // how many fields in the part, with this behind them, are surely there
+        int Sure(string behind) => file.Sure.Count(
+            s => s > place && s <= end && Regex.IsMatch(text[s..end], "^" + behind));
 
         // whether a type is made of written ones; in what the core takes there may be any `T`
         bool Known(string type, bool taken = false)
@@ -66,45 +76,42 @@ public sealed class Words
         if (Is("^Unknown global '(?<k>.+?)'")) return There("", Of("k"), _names);
         if (Is("^Unknown require"))
         {
-            // of two in one line it is the one at this place
-            var name = Regex.Match(line[Math.Min(found.Column, line.Length)..] + line,
-                "require *\\(? *[\"']([^\"']*)").Groups[1].Value;
+            var name = Regex.Match(part, "[\"']([^\"']*)[\"'] *\\)?$").Groups[1].Value;
+            if (name == "") return "a file can only be required by its whole name";
             if (!name.StartsWith('@')) return $"there is no code/{name}.luau";
-            var (module, all) = (name[1..].Split('/')[0], Project.Folders(_modules));
+            var (module, all) = (name[1..].Split('/')[0], Project.Folders(_project.Modules));
             if (all.Contains(module)) return $"there is no {name[1..]}.luau in the modules";
             return Names.Like(module, all) is { } like
                 ? $"there is no module @{module}: did you mean @{like}?"
-                : $"there is no module @{module} in {_modules}: put it there, or name another "
-                    + "folder as \"modules\" in mw.json";
+                : $"there is no module @{module} in {_project.Modules}: put it there, or name "
+                    + "another folder as \"modules\" in mw.json";
         }
 
         if (Is("^Expected this to be unreachable")) // a field that the core knows nothing of
         {
-            var before = line.PadRight(found.Column)[..found.Column];
-            var field = Regex.Match(before, @"(\w+)\s*=\s*$").Groups[1].Value;
-            return field == "" ? null : There("field ", field, _fields);
+            var set = Regex.Match(text[..place], @"(\w+)\s*=\s*$", RegexOptions.RightToLeft);
+            return set.Success ? There("field ", set.Groups[1].Value, _fields) : null;
         }
 
         if (Is("^(?:Cannot add property|Key) '(?<k>\\w+)' .*(?:table|type) '(?<a>.+)'$")
             || Is("^Type '(?<a>.+)' does not have key '(?<k>\\w+)'"))
         {
-            var (key, of) = (Of("k"), Of("a"));
+            var (key, of, list) = (Of("k"), Of("a"), Regex.Match(part, @"^(.*)\.\w+$").Groups[1]);
+            if (file.Open.Contains(list.Value)) return null;
             // a table may come later where there is a 0 or an empty text now
             if (of is "nil" or "boolean" or "number" or "unknown") return null;
+            if (Parts(of) is { Count: > 1 } kinds && kinds.Any(_handles.Contains)) return null;
             if (of == "string" && !line.Contains($":{key}")) return null;
             var function = Regex.IsMatch(of, @"^(<.*>)?\(.*\) -> ");
             if (function) return $"a function has no {key}: call it first, as in died()";
             if (of is "string" or "typeof(string)" or "typeof(table)")
             {
-                return There("", key, Library.Split(' ')) + " in the game's Lua";
+                return !message.StartsWith("Cannot add")
+                    ? There("", key, Library.Split(' ')) + " in the game's Lua"
+                    : $"`{list}` takes no additions: write `local function {key}`";
             }
 
-            if (_handles.Contains(of))
-            {
-                return $"a {of} has no {key}: give it to one of the game's functions, "
-                    + "as in GetUnitName(unit)";
-            }
-
+            if (_handles.Contains(of)) return $"a {of} has no {key}: {Give}";
             var type = Regex.Match(of, @"^\w*").Value;
             var known = _types.Contains(type) || types.Contains(type);
             var guessed = Regex.IsMatch(of, @"^[A-Z]$|[|&]|^(?!setmetatable)\w+<"); // concat<...>
@@ -115,21 +122,28 @@ public sealed class Words
         if (Is("^Expected this to be (?:exactly )?'(?<a>.+?)',? but got '(?<b>.+?)'(;|$)"))
         {
             var (a, b) = (Of("a"), Of("b"));
-            if (file.Guessed.Contains(place) || a == "nil") return null;
+            if (file.Guessed.Contains(place) || a == "nil" || Either(b, a)) return null;
+            // what a return leaves out is nil, and how much a pattern finds nobody knows
+            var (more, enough) = (Values(b).Length - Values(a).Length, Enough(b, a));
+            if ((more < 0 && enough) || b.StartsWith("...")) return null;
+            const string First = "this gives more than one value: put it in parentheses";
+            if (more > 0 && enough && part.EndsWith(')')) return First;
+            const string Function = @"^\((.*)\) -> (.*)$"; // one may take fewer than it is given
+            var (due, has) = (Regex.Match(a, Function).Groups, Regex.Match(b, Function).Groups);
+            var fewer = Values(has[1].Value).Length < Values(due[1].Value).Length;
+            var fits = Enough(due[1].Value, has[1].Value) && Fits(has[2].Value, due[2].Value);
+            if (fewer && fits) return null;
             var tables = Parts(a).All(IsTable);
-            var text = Regex.Match(line[Math.Min(found.Column, line.Length)..], "^[\"'](\\w+)");
-            var name = text.Groups[1].Value;
-            if (tables && _names.Contains(name)) return $"write {name} without quotes";
-            if (tables && fields.Contains(name))
-            {
-                return $"write {name} without quotes, with its module's name before it";
-            }
-
+            var name = Regex.Match(part, "^[\"'](\\w+)").Groups[1].Value;
+            var bare = $"write {name} without quotes";
+            if (tables && _names.Contains(name)) return bare;
+            if (tables && fields.Contains(name)) return $"{bare}, with its module's name before it";
             if (Known(a, true) && Known(b))
             {
                 var act = Regex.IsMatch(a, @"^\([^|]*\) -> [^|]*$") && !b.Contains("->");
                 return act ? "a function belongs here: write `function() return ... end`"
-                    : Maybe(b) && Fits(b, a) ? Nil : m.Value.TrimEnd(';');
+                    : !Maybe(b) || !Fits(b, a) ? m.Value.TrimEnd(';')
+                    : Sure("$") > 0 ? null : Nil;
             }
 
             // a table or a function, whatever is in it, is never a unit or a number
@@ -139,29 +153,33 @@ public sealed class Words
                 || (tables && b != "nil" && _handles.Contains(b)) ? m.Value.TrimEnd(';') : null;
         }
 
+        if (Is("^Operator '#'.*[?]")) return null; // it is told once more, as one that can be nil
+        // it is told of all that uses what this gives too: that has the sign only in parentheses
+        const string Inner = @"\((?:[^()]|(?<o>\()|(?<-o>\)))*(?(o)(?!))\)";
+        var other = Is("^Operator '(?<s>.+?)'") && (Regex.IsMatch(part, "^(local )?function")
+            || !Regex.Replace(part, Inner, "").Contains(Of("s")));
+        if (other) return null;
         if (Is("^Operator '.+?' could not be applied to operands? of types? (?<a>.+?)"
-            + "( and (?<b>.+?))?(?=;|$)"))
+                + "( and (?<b>.+?))?(?=;|$)")
+            || Is("^(Cannot compare unrelated t|T)ypes '(?<a>.+?)' and '(?<b>.+?)' .*"))
         {
-            var both = new[] { Of("a"), Of("b") }.Where(t => t != "").ToList();
-            if (!both.All(t => Known(t))) return null;
-            var nil = both.All(t => Fits(t, "number | string")) && both.Any(Maybe);
-            return nil ? Nil : m.Value;
-        }
-
-        if (Is("^Cannot compare unrelated types '(?<a>.+?)' and '(?<b>.+?)' with .*")
-            || Is("^Types '(?<a>.+?)' and '(?<b>.+?)' cannot be compared.*"))
-        {
-            return Known(Of("a")) && Known(Of("b")) ? m.Value : null;
+            var two = new[] { Of("a"), Of("b") }.Where(t => t != "").ToList();
+            if (!two.All(t => Known(t)) || two.Any(t => Either(t, "number | string"))) return null;
+            var sums = message[0] != 'C' && two.All(t => Fits(t, "number | string"));
+            var nil = sums ? two.Count(Maybe) : 0;
+            return nil == 0 ? m.Value : nil > Sure(@"(?!\s*(\.(?!\.)|[:[({]))") ? Nil : null;
         }
 
         if (Is("^Value of type '(?<a>.+?)' could be nil")) // a function may be given a value later
         {
-            return Known(Of("a")) && !Of("a").Contains("->") ? Nil : null;
+            var sure = Sure(@"([.:]\w+|\[[^][]*])?$") > 0;
+            return Known(Of("a")) && !Of("a").Contains("->") && !sure ? Nil : null;
         }
 
         if (Is("^Cannot call a value of type (?<a>.+)$"))
         {
-            return !Known(Of("a")) || Of("a") == "boolean" ? null : Maybe(Of("a")) ? Nil
+            var guess = Of("a") == "boolean" || part.EndsWith(']'); // of a list that has names too
+            return !Known(Of("a")) || guess ? null : Maybe(Of("a")) ? Nil
                 : $"this is a {Of("a")}: it can't be called, and is no list for a loop";
         }
 
@@ -176,14 +194,13 @@ public sealed class Words
             var dot = Regex.Match(line, @"(\)?)\.(on|wait|ends|run) *\(").Groups;
             var own = dot[1].Value == "" && fields.Contains(dot[2].Value);
             if (dot[0].Success && !own) return $"write a colon: `:{dot[2].Value}(`";
-            var called = Regex.Match(line[Math.Min(found.Column, line.Length)..], @"^\w+").Value;
+            var called = Regex.Match(part, @"^\w+").Value;
             var known = file.Globals.Any(g => g.Line == found.Line && g.Name == called)
                 || file.Bound.GetValueOrDefault(called)?.StartsWith('@') == true;
             return known ? Of("a") : null;
         }
 
-        if (Is("^Not all codepaths")) return file.Typed.Contains(place) ? message : null;
-        return Is(Certain) ? message : null;
+        return found.Code == Syntax || Is(Certain) ? message : null;
     }
 
     // whether it is one of the core's or the tool's tables, such as Stat<unit, number>
@@ -203,6 +220,18 @@ public sealed class Words
 
     private static List<string> Parts(string type) => [.. type.TrimEnd('?').Trim('(', ')')
         .Split('|').Select(t => t.Trim()).Where(t => t != "nil")];
+
+    // the types of several values
+    private static string[] Values(string types) => Regex.Split(types, @", (?![^<(]*[>)])");
+
+    // whether each of these is as it is due, and what is missing may be nil
+    private bool Enough(string given, string due) =>
+        Values(due).Skip(Values(given).Length).All(Maybe)
+        && Values(given).Zip(Values(due)).All(v => Fits(v.First, v.Second));
+
+    // One of two kinds, of which one is right here: it may well be that, as in { "hfoo", 5 }.
+    private bool Either(string type, string those) =>
+        Parts(type) is { Count: > 1 } parts && parts.Any(p => Fits(p, those));
 
     // whether one of these types is always one of those, but for nil
     private bool Fits(string type, string those) => Parts(type).All(one =>

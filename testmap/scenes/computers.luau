@@ -50,6 +50,21 @@ scene("only: a text on the map that one player sees", function()
   check("nothing refuses it", #errors() == 0)
 end)
 
+scene("only: a scoreboard that one player sees", function()
+  local board = own(CreateMultiboard(), DestroyMultiboard)
+  MultiboardSetColumnCount(board, 1)
+  MultiboardSetRowCount(board, 1)
+  local function shown(): string?
+    return ask(me, function() return tostring(IsMultiboardDisplayed(board)) end)
+  end
+  only(me, function() MultiboardDisplay(board, true) end)
+  only(other, function() MultiboardDisplay(board, false) end)
+  check("I see it, whatever he does", shown() == "true")
+  only(me, function() MultiboardDisplay(board, false) end)
+  check("and then no more", shown() == "false")
+  check("nothing refuses it", #errors() == 0)
+end)
+
 scene("ask: long, empty and from one who isn't there", function()
   local parts: {string} = {}
   for i = 1, 300 do parts[i] = i .. (if i % 7 == 0 then '\n"\\ ' else ", ") end
@@ -112,11 +127,14 @@ scene("a text on one player's screen, as the manual writes it", function()
   local text = ask(me, function() return BlzFrameGetText(life) end) or ""
   local told = tonumber(text:match("^Life (.+)$")) or 0
   check("it follows his life", told >= 200 and told < 205, text)
-  check("and is seen", BlzFrameIsVisible(life))
+  local function seen(): string?
+    return ask(me, function() return tostring(BlzFrameIsVisible(life)) end)
+  end
+  check("and is seen", seen() == "true")
   stop(first)
-  check("it goes with its script", not BlzFrameIsVisible(life))
+  check("it goes with its script", seen() == "false")
   run("again", show)
   wait(0.1)
   check("the same one is shown again", BlzGetFrameByName("life", 0) == life)
-  check("and seen", BlzFrameIsVisible(life))
+  check("and seen", seen() == "true")
 end)

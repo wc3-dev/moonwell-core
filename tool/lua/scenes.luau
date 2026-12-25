@@ -15,6 +15,7 @@ local list: {number}, asked, at, failed, checks, began = {}, 0, 0, 0, 0, 0
 function mw.ready(map: any): ()
   scenes = {}
   rawset(map.names, "scene", function(name: string, body: () -> ())
+    if now then error("a scene can't be in another", 2) end
     scenes[#scenes + 1] = { name = name, body = body, file = mw.file }
   end)
   rawset(map.names, "check", function(what: string, holds: any, saw: any)
@@ -34,18 +35,16 @@ function mw.ready(map: any): ()
 end
 
 local function begin(): ()
+  SetRandomSeed(7) -- the same chances each time, also for what files roll as they are loaded
   local map = mw.again("code/", "scenes/")
-  SetRandomSeed(7) -- the same chances each time
+  SetRandomSeed(7)
   local scene = scenes[list[at]]
   local r: Running = {
     scene = scene, map = map, script = nil, began = os.clock(),
     checks = 0, wrong = {}, errors = 0, done = false,
   }
   now = r
-  r.script = map.play(scene.name, function()
-    scene.body()
-    r.done = true
-  end)
+  r.script = map.play(scene.name, function() scene.body() r.done = true end)
 end
 
 local function finish(r: Running): ()

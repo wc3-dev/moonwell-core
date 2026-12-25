@@ -80,7 +80,7 @@ function mw.twin(id: number, scenes: string, seconds: number, answers: any): ()
       count += 1
       local text: string = if answers then answers[count] or "" else ""
       if not answers then
-        map.core.only(player, function() text = tostring(see()) end)
+        map.core.only(player, function() text = tostring(see() or "") end)
         mw.tell(`\1answer {(text:gsub("\n", "\1"))}`)
       end
       map.core.wait(0.1)
@@ -98,13 +98,10 @@ function mw.twin(id: number, scenes: string, seconds: number, answers: any): ()
   local step = mw.step
   if mw.beat >= BEGIN then error("the game was slow to open: try again", 0) end
   function mw.step(): ()
-    if mw.beat > BEGIN then
-      step()
-    elseif mw.beat == BEGIN and scenes ~= "" then
-      mw.scenes(id, scenes)
-    elseif mw.beat == BEGIN then
-      SetRandomSeed(7)
-      mw.play(0)
-    end
+    if mw.beat > BEGIN then return step() end
+    if mw.beat < BEGIN then return end
+    if scenes ~= "" then return mw.scenes(id, scenes) end
+    SetRandomSeed(7)
+    mw.play(0)
   end
 end

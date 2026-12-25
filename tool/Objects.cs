@@ -20,8 +20,8 @@ public sealed record Thing(
     // a text for each level is a list
     public string Name => Value("name") as string ?? Value("tooltipNormal") as string ?? Id;
 
-    public int Number(string name, int otherwise) =>
-        Value(name) is { } value ? (int)Convert.ToSingle(value) : otherwise;
+    public int Number(string name, int otherwise) => // what is no number is told of elsewhere
+        Value(name) switch { int whole => whole, float part => (int)part, _ => otherwise };
 
     private object? Value(string name) => Values.FirstOrDefault(v => v.Name == name).Value;
 }
@@ -43,15 +43,14 @@ public static class Objects
     /// <summary>Runs the script that loads the map's files, and gives what they define.</summary>
     public static List<Thing> Find(string script, Names names)
     {
-        var things = new List<Thing>();
-        var wrong = new List<string>();
+        var (things, wrong) = (new List<Thing>(), new List<string>());
         using var lua = new LuaState();
         lua["nothing"] = new LuaHandle("handle", 1, 1, false);
         lua.Register("put", a =>
         {
             if (a[0] is "wrong") wrong.Add((string)a[3]!);
             else if (a[0] is "object") things.Add(new Thing((string)a[1]!, (string)a[3]!, []));
-            else if (a[0] is "fixed") (things[^1].Fixed ??= []).Add((string)a[1]!);
+            else if (a[0] is "fixed") things[^1].Fixed = [.. $"{a[3]}".Split(' ').Except([""])];
             else things[^1].Values.Add(((string)a[1]!, (int)a[2]!, a[3]!));
             return [];
         });
@@ -75,26 +74,33 @@ public static class Objects
     /// </summary>
     public static string Empty(string natives)
     {
-        static string Value(string type) => type switch
+        static string Made(Match native)
         {
-            "()" => "", "number" => "0", "string" => "''", "boolean" => "false", _ => "nothing",
-        };
-
-        var text = new StringBuilder();
-        foreach (var line in natives.Split('\n'))
-        {
-            if (Regex.Match(line, @"^declare function (\w+)\(.*\): (\S+)$") is { Success: true } f)
+            var (name, type) = (native.Groups["name"].Value, native.Groups["type"].Value);
+            var value = type switch
             {
-                text.Append($"function {f.Groups[1]}() return {Value(f.Groups[2].Value)} end\n");
-            }
-            else if (Regex.Match(line, @"^declare (\w+): (\w+)$") is { Success: true } c)
-            {
-                text.Append($"{c.Groups[1]} = {Value(c.Groups[2].Value)}\n");
-            }
+                "()" => "", "number" => name.StartsWith("GetRectMax") ? "1024" : "0",
+                "string" => name.EndsWith("Name") ? "'name'" : "''",
+                "boolean" => "false", _ => "nothing",
+            };
+            return native.Groups["takes"].Success ? $"function {name}() return {value} end\n"
+                : $"{name} = {value}\n";
         }
 
-        return text + "function FourCC(s) return (string.unpack('>i4', s)) end\n"
-            + "function math.random(a, b) return a and (b and a or 1) or 0 end\n";
+        var each = Regex.Matches(natives,
+            @"(?m)^declare (function )?(?<name>\w+)(?<takes>\(.*\))?: (?<type>\w+|\(\))$");
+        return string.Concat(each.Select(Made)) + """
+            function FourCC(s) return (string.unpack('>i4', s .. '    ')) end
+            function __jarray(v) return setmetatable({}, { __index = function() return v end }) end
+            -- chance is the same each time, so that object data made with it doesn't change
+            local n = 7
+            function GetRandomReal(a, b) n = n * 75 % 65537 return a + (b - a) * n / 65537 end
+            function GetRandomInt(a, b) return math.floor(GetRandomReal(a, b + 1)) end
+            function math.random(a, b)
+              return a and GetRandomInt(b and a or 1, b or a) or GetRandomReal(0, 1)
+            end
+
+            """;
     }
 
     /// <summary>The World Editor's object files with the things added, by their names.</summary>
@@ -106,7 +112,8 @@ public static class Objects
             throw new Problem($"{those} have the same id, {same.Key}");
         }
 
-        var files = new Dictionary<string, byte[]>();
+        // the game makes no difference between WAR3MAP.W3I and war3map.w3i
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var kind in things.GroupBy(t => t.Kind))
         {
             var (name, ranks) = Kinds[kind.Key];
@@ -114,16 +121,16 @@ public static class Objects
             var file = new ObjectFile(File.Exists(path) ? Project.Bytes(path) : null, ranks);
             foreach (var thing in kind)
             {
-                foreach (var code in new[] { thing.Id, thing.From })
-                {
-                    if (Regex.IsMatch(code, "^[A-Za-z0-9]{4}$")) continue;
-                    throw Wrong(thing, $"\"{code}\" is not a code of four letters and digits");
-                }
-
-                if (!file.Add(thing.From, thing.Id, Fields(thing, names, ranks)))
-                {
-                    throw Wrong(thing, $"the World Editor's data has the id {thing.Id} too");
-                }
+                var (id, from) = (thing.Id, thing.From);
+                var no = new[] { id, from }.Where(c => !Regex.IsMatch(c, @"^[A-Za-z0-9]{4}\z"));
+                var wrong = no.Any() ? $"\"{no.First()}\" is not a code of four letters and digits"
+                    : file.Has(id) ? $"the World Editor's data has the id {id} too"
+                    : file.Has(from) || things.Any(t => t.Id == from)
+                        ? $"{from} is one of the map's own: a copy is made of one of the game's"
+                    : kind.Key != "unit" || char.IsUpper(id[0]) == char.IsUpper(from[0]) ? null
+                    : $"{from} is {(char.IsUpper(id[0]) ? "no" : "a")} hero: a capital makes one";
+                if (wrong != null) throw Wrong(thing, wrong);
+                file.Add(from, id, Fields(thing, names, ranks));
             }
 
             files[name] = file.Bytes();
@@ -141,11 +148,13 @@ public static class Objects
         var most = Math.Max(thing.Kind == "doodad" ? 10 : 6, thing.Values.Max(v => v.Rank));
         var levels = thing.Number("levels", most); // a value for all levels is written for each
         var changes = new List<Change>();
+        Field Of(string name) => names.Fields[thing.Kind].GetValueOrDefault(name)
+            ?? throw Wrong(thing, $"there is no field {name}");
+        thing.Fixed?.ForEach(name => Of(name));
         var values = thing.Values.Where(v => v.Name is not ("id" or "from"));
         foreach (var (name, rank, value) in values.OrderBy(v => v.Name, StringComparer.Ordinal))
         {
-            var field = names.Fields[thing.Kind].GetValueOrDefault(name)
-                ?? throw Wrong(thing, $"there is no field {name}");
+            var field = Of(name);
             var made = (field.Type, value) switch
             {
                 ("bool", bool yes) => yes ? 1 : 0,
@@ -215,39 +224,31 @@ public sealed class ObjectFile
         return id;
     }
 
-    /// <summary>Adds a copy of an object. Says no if the file has the id already.</summary>
-    public bool Add(string from, string id, List<Change> changes)
+    /// <summary>Whether the World Editor's file has an object of its own with this id.</summary>
+    public bool Has(string id) => _ids.Contains(id);
+
+    /// <summary>Adds a copy of an object under an id that the file has not.</summary>
+    public void Add(string from, string id, List<Change> changes)
     {
-        if (!_ids.Add(id)) return false;
         _own++;
         using var writer = new BinaryWriter(_added, Encoding.Latin1, true);
-        void Code(string code) => writer.Write(Encoding.Latin1.GetBytes(code));
+        // one field's code has three letters
+        void Code(string code) => writer.Write(Encoding.Latin1.GetBytes(code.PadRight(4, '\0')));
         Code(from);
         Code(id);
-        if (_version >= 3)
-        {
-            writer.Write(1);
-            writer.Write(0);
-        }
-
+        if (_version >= 3) writer.Write(1L); // one set of changes, 1 0
         writer.Write(changes.Count);
         foreach (var change in changes)
         {
             Code(change.Field);
             writer.Write(change.Value switch { int => 0, float => change.Unreal ? 2 : 1, _ => 3 });
-            if (_ranks)
-            {
-                writer.Write(change.Rank);
-                writer.Write(change.Data);
-            }
-
+            if (_ranks) writer.Write(change.Rank);
+            if (_ranks) writer.Write(change.Data);
             if (change.Value is int whole) writer.Write(whole);
             else if (change.Value is float real) writer.Write(real);
             else writer.Write(Encoding.UTF8.GetBytes((string)change.Value + "\0"));
             writer.Write(0);
         }
-
-        return true;
     }
 
     public byte[] Bytes()

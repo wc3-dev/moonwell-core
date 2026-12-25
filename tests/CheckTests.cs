@@ -103,6 +103,60 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
     public void WhatCannotBeReadIsTold(string code, string told) =>
         Assert.Equal([$"code/a.luau:1: {told}"], _map.Problems(("code/a.luau", code)));
 
+    // The checker has nothing against more locals than the game's Lua can hold.
+    [Fact]
+    public void WhatTheGamesLuaCantReadIsTold()
+    {
+        var many = Enumerable.Range(0, 201).Select(i => $"local a{i} = {i}\n");
+        foreach (var (code, told) in new[]
+        {
+            ($"{string.Concat(many)}return a200", "code/a.luau:201: too many local variables"),
+            ("print(\"\\400\")", "code/a.luau:1: decimal escape too large near"),
+        })
+        {
+            Assert.StartsWith(told, Assert.Single(_map.Problems(("code/a.luau", code))));
+        }
+    }
+
+    [Fact]
+    public void WhatAnEditorPutsBesideAFileIsNoCode() =>
+        Assert.Empty(_map.Problems(("code/.#a.luau", "user@host.1234:1700000000")));
+
+    [Fact]
+    public void APathFromTheFileItselfIsTold() => Assert.Equal(
+        ["code/a.luau:1: require \"./b\": write its name from code/ on"],
+        _map.Problems(("code/a.luau", "return require \"./b\""), ("code/b.luau", "return 1")));
+
+    [Fact]
+    public void AFunctionThatIsWrittenLaterChangesNothingInOtherFiles() => Assert.Empty(
+        _map.Problems(
+            ("code/a.luau", "local h = { { n = 1 }, { n = 2 } } h[1].level = 5 print(h[1].level)"),
+            ("code/b.luau", "local g local function f() g() end function g() end f()")));
+
+    [Fact]
+    public void AMistakeInAFunctionIsToldOnce() => Assert.Equal(
+        ["code/a.luau:2: this can be nil: check it first, or write `or` and another value"],
+        _map.Problems(("code/a.luau", "local function f(s)\nreturn tonumber(s) + 1\nend\n"
+            + "print(f('1'))\nlocal n = f('2') print(n)")));
+
+    // It would stop the checker, if that didn't know that `u` can be anything.
+    [Fact]
+    public void AListByAnythingCanBeUsedFromOtherFiles()
+    {
+        const string All = """
+            local all, m = {}, {}
+            function m.tell(u, name)
+              all[u] = { name = name }
+              atEnd(function() all[u] = nil end)
+            end
+            function m.of(u) return all[u] end
+            return m
+            """;
+        Assert.Empty(_map.Problems(("code/a.luau", All), ("code/b.luau", "return require 'a'"),
+            ("code/c.luau", "local b = require 'b' b.tell('x', 'y') print(b.of('x').name)"),
+            ("code/d.luau", "print(require 'c')")));
+    }
+
     // Each piece is checked with what the text has said before it: a boss, a hero, a player.
     [Fact]
     public void TheCodeInTheManualAndTheReadmeHasNoProblems()
@@ -150,6 +204,67 @@ public sealed partial class CheckTests : IClassFixture<CheckTests.Checked>
         File.WriteAllText(script, "gg_rct_Arena = nil\n" + Script);
         Assert.True(sources.Look());
         Assert.Empty(sources.Problems());
+        Directory.Delete(map.Folder, true);
+    }
+
+    [Fact]
+    public void AVariableOfTheWorldEditorsCanBeSet()
+    {
+        var map = Repository.Map(("map.w3x/war3map.lua", "udg_Score = 0\nfunction main() end"),
+            ("code/main.luau", "udg_Score = 7 udg_Score += 1 udg_Scoer = 8"));
+        using var sources = new Sources(map, Repository.Names);
+        sources.Look();
+        Assert.Equal(["code/main.luau:1: there is no udg_Scoer: did you mean udg_Score?"],
+            sources.Problems());
+        Directory.Delete(map.Folder, true);
+    }
+
+    [Theory]
+    [InlineData("code/a.luau", "return require 'main'")]
+    [InlineData("scenes/a.luau", "print(require(\"main\"))")]
+    public void NothingRequiresMain(string file, string code) => Assert.Equal(
+        [$"{file}:1: main.luau plays the map: put this in a file of its own"],
+        _map.Problems((file, code)));
+
+    // What mw.json says can change while the map is open. A mistake in it changes nothing.
+    [Fact]
+    public void AnotherFolderForTheModulesCountsAtOnce()
+    {
+        var map = Repository.Map(("code/main.luau", "print(require '@mine')"));
+        using var sources = new Sources(map, Repository.Names);
+        sources.Look();
+        Assert.StartsWith("code/main.luau:1: there is no module @mine in ",
+            Assert.Single(sources.Problems()));
+        Directory.CreateDirectory(Path.Combine(map.Folder, "elsewhere/mine"));
+        File.WriteAllText(Path.Combine(map.Folder, "elsewhere/mine/init.luau"), "return 5");
+        Repository.Change(map, "modules", "elsewhere");
+        Assert.True(sources.Look());
+        Assert.Empty(sources.Problems());
+        Repository.Change(map, "map", "nowhere");
+        var problem = Assert.Throws<Problem>(() => sources.Look());
+        Assert.StartsWith("there is no nowhere", problem.Message);
+        Assert.True(Directory.Exists(map.Map));
+        Repository.Change(map, "map", map.Map);
+        File.WriteAllText(Path.Combine(map.Folder, "code/main.luau"), "print(require '@yours')");
+        sources.Look();
+        Assert.Matches("there is no module @yours in .*elsewhere: ", sources.Problems()[0]);
+        Directory.Delete(map.Folder, true);
+    }
+
+    // The core's own files are checked only where the core is worked on.
+    [Fact]
+    public void AnotherCoreCountsAtOnce()
+    {
+        var map = Repository.Map(("code/main.luau", "print(1)"));
+        using var sources = new Sources(map, Repository.Names);
+        var own = Path.GetRelativePath(map.Folder, map.Core);
+        foreach (var core in new[] { own, Project.Version, own })
+        {
+            Repository.Change(map, "core", core);
+            sources.Look();
+            Assert.Empty(sources.Problems());
+        }
+
         Directory.Delete(map.Folder, true);
     }
 

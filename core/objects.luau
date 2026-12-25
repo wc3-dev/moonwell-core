@@ -5,7 +5,7 @@ inner.objects = {} -- the tool writes the map's object data from it
 -- `fixed` names the fields that need the map opened again when they change, if not all do.
 local function kind(name: string): any
   return function(value: any, fixed: {string}?): any
-    if inner.playing() then
+    if inner.playing then
       error("object data belongs in another file of code/: a map has its data before it plays", 2)
     end
     local id = type(value) == "table" and value.id
@@ -23,8 +23,7 @@ object = {
   -- What the open map holds under an id. That is older than the code once a file was saved.
   open = function(id: string): any
     if inner.opened then return inner.opened[id] end
-    for _, o in ipairs(inner.objects) do if o.value.id == id then return o.value end end
-    return nil
+    for _, o in ipairs(inner.objects) do if o.value.id == id then return o.value end end return nil
   end,
 } :: {
   unit: (UnitData, {string}?) -> UnitType, item: (ItemData, {string}?) -> ItemType,

@@ -98,7 +98,7 @@ public sealed class LinkTests : IDisposable
     {
         Opens();
         var id = _link.Ask("mw.play(ID)");
-        Assert.Matches($"^\u0001{id} [0-9]+$", Assert.Single(Hear()));
+        Assert.Equal([$"\u0001{id} plays"], Hear());
         id = _link.Ask("mw.run(ID, 'return 1 + 1, \"a\"')");
         Assert.Equal([$"\u0001{id} OK 2\ta"], Hear());
         id = _link.Ask("mw.run(ID, 'error(\"no\", 0)')");
@@ -109,6 +109,21 @@ public sealed class LinkTests : IDisposable
         Assert.Contains("link:1:", Assert.Single(Hear()));
         id = _link.Ask("mw.run(ID, 'this is not Lua')");
         Assert.StartsWith($"\u0001{id} ERROR ", Assert.Single(Hear()));
+    }
+
+    // Whoever has asked may go before the code is over: then that ends too.
+    [Fact]
+    public void CodeThatWaitsCanBeEnded()
+    {
+        Opens();
+        _link.Ask("mw.play(ID)");
+        Hear();
+        var id = _link.Ask("mw.run(ID, 'atEnd(function() print(\"ends\") end) wait(99)')");
+        Assert.Empty(Hear(50));
+        var quit = _link.Ask("mw.quit(ID)");
+        Assert.Equal(["ends", $"\u0001{id} stopped", $"\u0001{quit} "], Hear());
+        quit = _link.Ask("mw.quit(ID)"); // it may have ended by itself
+        Assert.Equal([$"\u0001{quit} "], Hear());
     }
 
     // Whatever is in a text, it comes as it was: also what looks like the tool's own.

@@ -9,9 +9,7 @@ public sealed record Field(string Kind, string Id, string Type, bool Levels, int
     /// <summary>What one value of it is in Luau.</summary>
     public string One => Type switch
     {
-        "int" or "real" or "unreal" => "number",
-        "bool" => "boolean",
-        _ => "string",
+        "int" or "real" or "unreal" => "number", "bool" => "boolean", _ => "string",
     };
 
     public string Luau => Levels ? $"({One} | {{{One}}})?" : One + "?";
@@ -74,16 +72,14 @@ public sealed class Names
     public Definition ForCore(IEnumerable<string> declares) =>
         new("core", $"{Natives}{_types}{Bare}{string.Join('\n', declares)}\n");
 
-    private const string Open = $"declare {Luau.Nil}: any\ndeclare {Luau.False}: any\n";
-
     // what only the core and the tool use
     private const string Bare =
-        $"{Open}declare inner: any\ndeclare function load(...: any): (any, string?)\n";
+        "declare inner: any\ndeclare function load(...: any): (any, string?)\n";
 
     /// <summary>What a map can use, with what the World Editor's script calls its things.</summary>
     public Definition ForMap(IEnumerable<string> declares, string worldEditor)
     {
-        var text = new StringBuilder(Natives).Append(_types).Append(Open);
+        var text = new StringBuilder(Natives).Append(_types);
         var theirs = Regex.Matches(worldEditor, @"(?m)^(?:gg_([a-z]+)|udg)_\w+(?=\s*=)");
         foreach (var name in theirs.DistinctBy(m => m.Value))
         {

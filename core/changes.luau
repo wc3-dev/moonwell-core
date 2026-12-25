@@ -6,8 +6,9 @@ export type Stat<O, T> = {
   name: string, base: T, read: ((O) -> T)?, write: ((O, T) -> ...any)?, [string]: never,
 }
 type Claim = { value: any, times: boolean }
--- `base` is the game's own part, `wrote` what was written last, `seen` what it then read as
-type Held = { of: any, stat: Stat<any, any>, base: any, wrote: any, seen: any, claims: {Claim} }
+-- Of a thing, `of`: `base` is the game's own part, `wrote` what was written last, `seen` what it
+-- then read as, and `told` whether an error of it was told as the game changed it.
+type Held = { stat: Stat<any, any>, claims: {Claim}, [string]: any }
 local held: {[any]: {[any]: Held}}, looked: {Held} = {}, {} -- by thing and number, and in a list
 -- One that the game keeps is written down once: two would each undo what the other writes.
 local named: {[string]: Stat<any, any>}, written: {Stat<any, any>} = {}, {}
@@ -23,9 +24,7 @@ local function total(h: Held): (any, any, any)
     return base, base, is
   end
   local sum, product = base, 1
-  for _, c in ipairs(h.claims) do
-    if c.times then product *= c.value else sum += c.value end
-  end
+  for _, c in ipairs(h.claims) do if c.times then product *= c.value else sum += c.value end end
   return sum * product, base, is
 end
 
@@ -50,8 +49,9 @@ local function look(): ()
   looked = {}
   for _, h in ipairs(list) do
     if #h.claims == 0 or not h.stat.read then continue end
+    looked[#looked + 1] = h -- also after an error, whose cause may go
     local ok, problem = pcall(settle, h)
-    if ok then looked[#looked + 1] = h else inner.report(problem, h.stat.name) end
+    if not ok and not h.told then h.told = true inner.report(problem, h.stat.name) end
   end
 end
 detach("numbers", function() waitUntil(look) end)
@@ -62,20 +62,16 @@ local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (an
     error(`two numbers are called {s.name}: write one, and require it`, 2)
   end
   held[o] = held[o] or {}
-  local stats, h, mine = held[o], held[o][s], { value = value, times = times }
-  local function change(now: any, up: number?): ()
-    if inner.alone then error(`{s.name}: only one computer would change it`, 2) end
-    local kind = if times then "number" else type(s.base)
-    if type(now) ~= kind then error(`{s.name} takes a {kind}, not {now}`, up or 2) end
-    mine.value = now
-    if h and stats[s] == h then settle(h) end
-  end
-  change(value, 3)
+  local stats, h = held[o], held[o][s]
   if not h then
     local base = if s.read then s.read(o) else s.base
     h = { of = o, stat = s, base = base, wrote = base, seen = base, claims = {} }
-    stats[s], looked[#looked + 1] = h, h
+    stats[s] = h
   end
+  if #h.claims == 0 then looked[#looked + 1] = h end
+  -- it begins as one that changes nothing, and so it is again when its value is refused
+  local kind, none = type(s.base), if times then 1 else 0
+  local mine: Claim = { value = if kind == "number" then none else false, times = times }
   h.claims[#h.claims + 1] = mine
   atEnd(function()
     inner.forget(h.claims, mine)
@@ -83,7 +79,16 @@ local function claim(o: any, s: Stat<any, any>, value: any, times: boolean): (an
     if #h.claims == 0 then stats[s] = nil end
     if next(stats) == nil then held[o] = nil end
   end)
-  settle(h)
+  local function change(now: any, up: number?): ()
+    if inner.alone then error(`{s.name}: only one computer would change it`, 2) end
+    if type(now) ~= kind then error(`{s.name} takes a {kind}, not {now}`, up or 2) end
+    local before = mine.value
+    mine.value = now
+    if stats[s] ~= h then return end
+    local ok, problem = pcall(settle, h)
+    if not ok then mine.value = before error(problem, 0) end
+  end
+  change(value, 3)
   return change
 end
 

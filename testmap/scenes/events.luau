@@ -137,6 +137,38 @@ scene("a script that ends itself goes no further", function()
   check("not a line", not on)
 end)
 
+scene("a script that asks to end as it ends is taken back like any other", function()
+  local falls, hero = event("falls"), plain.unit("Hpal", Player(0), 0, 0)
+  local was, on = BlzGetUnitArmor(hero), false
+  local curse = run("curse", function()
+    give(hero, plain.armor, -5)
+    atEnd(function() falls("x"):ends() end)
+    wait(9)
+  end)
+  check("it is on him", BlzGetUnitArmor(hero) < was - 4, BlzGetUnitArmor(hero))
+  run("priest", function()
+    stop(curse)
+    on = true
+  end)
+  check("who stops it goes on", on)
+  check("and the armor is back", math.abs(BlzGetUnitArmor(hero) - was) < 0.05)
+end)
+
+scene("where one death brings the next, all are heard", function()
+  local all: {unit}, bursts = {}, 0
+  for i = 0, 59 do all[i + 1] = plain.unit("ugho", Player(1), i // 6 * 60, i % 6 * 60) end
+  plain.dies():on(function(d)
+    bursts += 1
+    for _, u in ipairs(all) do
+      local dx, dy = GetUnitX(u) - GetUnitX(d.unit), GetUnitY(u) - GetUnitY(d.unit)
+      if plain.lives(u) and dx * dx + dy * dy < 100 * 100 then KillUnit(u) end
+    end
+  end)
+  KillUnit(all[1])
+  wait(1)
+  check("all of them", bursts == 60, bursts)
+end)
+
 scene("five hundred things are listened to", function()
   local told, heard = event("told") :: Event<number>, 0
   for i = 1, 500 do told(i):on(function(n) heard += n end) end
